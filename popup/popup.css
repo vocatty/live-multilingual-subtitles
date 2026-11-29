@@ -19,15 +19,46 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 10px 12px;
   background: #1e293b;
   border-bottom: 1px solid #334155;
 }
 
 .header h1 {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.lang-select {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: #0f172a;
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.translator-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.is-dimmed {
+  opacity: 0.45;
 }
 
 .badge {

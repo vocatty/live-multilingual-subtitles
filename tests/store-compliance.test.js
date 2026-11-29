@@ -86,3 +86,13 @@ test('buildStorePackages 同時產出 Firefox AMO zip、Chrome Web Store zip 與
     );
   }
 });
+
+test('雙商店打包包含 _locales 標準國際化語系檔', () => {
+  const outDir = path.join(ROOT, 'dist');
+  const res = buildStorePackages({ rootDir: ROOT, outDir });
+  for (const entries of [res.firefoxEntries, res.chromeEntries]) {
+    assert.ok(entries.includes('_locales/en/messages.json'));
+    assert.ok(entries.includes('_locales/zh_TW/messages.json'));
+    assert.ok(entries.includes('_locales/ja/messages.json'));
+  }
+});

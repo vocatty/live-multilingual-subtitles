@@ -285,3 +285,48 @@ test('Background 使用非 Gemini 翻譯供應商 (Claude / OpenAI) 並遵守指
   assert.equal(translatedMsg?.translatedText, 'Good evening everyone!');
   ctrl.stopActiveSession();
 });
+
+test('僅原文字幕模式 (source_only)：不呼叫翻譯 API、不檢查翻譯 Key、即時送出原文字幕', async () => {
+  const env = createMockEnv();
+  await env.storage.local.set({
+    [STORAGE_KEYS.SETTINGS]: {
+      apiKey: 'GEMINI_STT_KEY',
+      translatorProvider: 'claude',
+      translatorApiKey: '', // 未填 Claude Key，在 source_only 模式下仍須允許啟動
+      displayMode: 'source_only',
+      mode: 'free',
+      dailyMaxMinutes: 60,
+      dailyMaxRequests: 800,
+    },
+  });
+
+  let fetchCalls = 0;
+  const ctrl = createBackgroundController({
+    storage: env.storage,
+    runtime: env.runtime,
+    WebSocketImpl: env.FakeWebSocket,
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+    nowFn: () => new Date('2026-11-29T12:00:00'),
+  });
+  await ctrl.ready;
+
+  const port = env.createFakePort(404);
+  const startRes = await env.runtime.sendPopupMessage({ type: MSG.START_SESSION, tabId: 404 });
+  assert.equal(startRes.ok, true);
+  assert.equal(port.posted.find((m) => m.type === MSG.START_SESSION)?.appearance?.displayMode, 'source_only');
+
+  env.wsInstances[0].open();
+  env.wsInstances[0].receive({ setupComplete: {} });
+  env.wsInstances[0].receive({
+    serverContent: { inputTranscription: { text: 'Live speech without translation', languageCode: 'en-US' } },
+  });
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(fetchCalls, 0, 'source_only 模式絕不可呼叫翻譯 API');
+  assert.equal(port.posted.some((m) => m.type === MSG.SUBTITLE_FINAL && m.text === 'Live speech without translation'), true);
+  assert.equal(port.posted.some((m) => m.type === MSG.SUBTITLE_TRANSLATED), false);
+  ctrl.stopActiveSession();
+});

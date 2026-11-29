@@ -1,7 +1,9 @@
 import { extApi } from '../shared/browser-api.js';
 import { DEFAULT_SETTINGS, MSG, TRANSLATOR_PROVIDERS } from '../shared/constants.js';
+import { resolveUiLanguage, t } from '../shared/i18n.js';
 
 const el = {
+  uiLanguage: document.getElementById('uiLanguage'),
   statusBadge: document.getElementById('statusBadge'),
   toggleBtn: document.getElementById('toggleBtn'),
   feedbackMsg: document.getElementById('feedbackMsg'),
@@ -10,15 +12,17 @@ const el = {
   costEstimate: document.getElementById('costEstimate'),
   resetUsageBtn: document.getElementById('resetUsageBtn'),
   unlockBtn: document.getElementById('unlockBtn'),
+  displayMode: document.getElementById('displayMode'),
+  targetLanguageField: document.getElementById('targetLanguageField'),
   targetLanguage: document.getElementById('targetLanguage'),
   customLanguageField: document.getElementById('customLanguageField'),
   customTargetLanguage: document.getElementById('customTargetLanguage'),
-  displayMode: document.getElementById('displayMode'),
   fontSize: document.getElementById('fontSize'),
+  opacityLabel: document.getElementById('opacityLabel'),
   opacity: document.getElementById('opacity'),
-  opacityValue: document.getElementById('opacityValue'),
   apiKey: document.getElementById('apiKey'),
   testKeyBtn: document.getElementById('testKeyBtn'),
+  translatorSection: document.getElementById('translatorSection'),
   translatorProvider: document.getElementById('translatorProvider'),
   translatorBaseUrlField: document.getElementById('translatorBaseUrlField'),
   translatorBaseUrl: document.getElementById('translatorBaseUrl'),
@@ -37,6 +41,13 @@ const el = {
 
 let currentState = null;
 let currentTab = null;
+let activeUiLang = resolveUiLanguage('auto');
+let resetButtonCtrl = null;
+let unlockButtonCtrl = null;
+
+function tr(key, params) {
+  return t(activeUiLang, key, params);
+}
 
 function showFeedback(text, kind = 'info') {
   el.feedbackMsg.hidden = !text;
@@ -58,31 +69,59 @@ function syncModeVisibility(mode) {
   el.budgetModeFields.hidden = mode !== 'budget';
 }
 
-function syncLanguageVisibility(langCode) {
-  el.customLanguageField.hidden = langCode !== 'custom';
+function syncDisplayModeUI() {
+  const sourceOnly = el.displayMode.value === 'source_only';
+  el.targetLanguageField.classList.toggle('is-dimmed', sourceOnly);
+  el.targetLanguage.disabled = sourceOnly;
+  el.translatorSection.classList.toggle('is-dimmed', sourceOnly);
+  el.customLanguageField.hidden = sourceOnly || el.targetLanguage.value !== 'custom';
 }
 
 function syncProviderUI(provider) {
   const meta = TRANSLATOR_PROVIDERS[provider] || TRANSLATOR_PROVIDERS.gemini;
   el.translatorBaseUrlField.hidden = provider !== 'openai_compatible';
-  el.translatorModel.placeholder = `預設：${meta.defaultModel}（可自填模型名）`;
+  el.translatorModel.placeholder = tr('phModelDefault', { model: meta.defaultModel });
 
   if (provider === 'gemini') {
-    el.translatorKeyLabel.textContent = '翻譯 API Key（留空即共用上方 Gemini Key）';
-    el.translatorApiKey.placeholder = '留空則共用上方 Gemini Key';
+    el.translatorKeyLabel.textContent = tr('labelTranslatorKeyGemini');
+    el.translatorApiKey.placeholder = tr('phTranslatorKeyGemini');
   } else if (provider === 'openai') {
-    el.translatorKeyLabel.textContent = 'OpenAI (ChatGPT) API Key';
+    el.translatorKeyLabel.textContent = tr('labelTranslatorKeyOpenai');
     el.translatorApiKey.placeholder = 'sk-...';
   } else if (provider === 'claude') {
-    el.translatorKeyLabel.textContent = 'Anthropic (Claude) API Key';
+    el.translatorKeyLabel.textContent = tr('labelTranslatorKeyClaude');
     el.translatorApiKey.placeholder = 'sk-ant-...';
   } else {
-    el.translatorKeyLabel.textContent = '自訂端點 API Key（本機 Ollama 可留空）';
-    el.translatorApiKey.placeholder = '輸入端點 API Key（免金鑰服務可留空）';
+    el.translatorKeyLabel.textContent = tr('labelTranslatorKeyCustom');
+    el.translatorApiKey.placeholder = tr('phTranslatorKeyCustom');
   }
 }
 
+function updateOpacityLabel() {
+  const pct = Math.round(Number(el.opacity.value) * 100);
+  el.opacityLabel.textContent = tr('labelOpacity', { pct });
+}
+
+function applyUiLanguage(uiLangPref) {
+  activeUiLang = resolveUiLanguage(uiLangPref);
+  document.documentElement.lang = activeUiLang;
+  document.title = tr('appTitle');
+
+  for (const node of document.querySelectorAll('[data-i18n]')) {
+    node.textContent = tr(node.dataset.i18n);
+  }
+  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) {
+    node.placeholder = tr(node.dataset.i18nPlaceholder);
+  }
+
+  updateOpacityLabel();
+  syncProviderUI(el.translatorProvider.value || 'gemini');
+  resetButtonCtrl?.updateLabels(tr('btnResetUsage'), tr('btnResetUsageConfirm'));
+  unlockButtonCtrl?.updateLabels(tr('btnUnlockQuota'), tr('btnUnlockQuotaConfirm'));
+}
+
 async function ensureCustomOriginPermission(settings) {
+  if (settings.displayMode === 'source_only') return true;
   if (settings.translatorProvider !== 'openai_compatible') return true;
   const raw = String(settings.translatorBaseUrl || '').trim();
   if (!raw) return true;
@@ -90,12 +129,12 @@ async function ensureCustomOriginPermission(settings) {
   try {
     const parsed = new URL(raw);
     if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
-      showFeedback('自訂端點僅支援 HTTPS 或本機 localhost / 127.0.0.1', 'error');
+      showFeedback(tr('msgHttpsOrLocalOnly'), 'error');
       return false;
     }
     originPattern = `${parsed.origin}/*`;
   } catch {
-    showFeedback('自訂端點 Base URL 格式不正確', 'error');
+    showFeedback(tr('msgInvalidCustomUrl'), 'error');
     return false;
   }
 
@@ -104,15 +143,13 @@ async function ensureCustomOriginPermission(settings) {
   if (already) return true;
   const granted = await extApi.permissions.request({ origins: [originPattern] });
   if (!granted) {
-    showFeedback(`需要授予連線權限（${originPattern}）才能呼叫自訂翻譯端點`, 'error');
+    showFeedback(tr('msgPermissionRequired', { origin: originPattern }), 'error');
     return false;
   }
   return true;
 }
 
-function renderState(state) {
-  currentState = state;
-  const settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
+function renderDynamicStatus(state, settings) {
   const usage = state.usage || {};
   const ratio = Math.min(1, Math.max(0, Number(state.usageRatio) || 0));
   const pct = Math.round(ratio * 100);
@@ -127,57 +164,70 @@ function renderState(state) {
   );
 
   if (state.status === 'QUOTA_EXHAUSTED' || state.status === 'LIMIT_REACHED') {
-    el.statusBadge.textContent = '已達上限停機';
+    el.statusBadge.textContent = tr('badgeStoppedLimit');
     el.statusBadge.classList.add('badge-error');
   } else if (isRunningHere) {
-    el.statusBadge.textContent = state.sessionState === 'CONNECTING' ? '連線中' : '翻譯中';
+    el.statusBadge.textContent = state.sessionState === 'CONNECTING' ? tr('badgeConnecting') : tr('badgeActive');
     el.statusBadge.classList.add('badge-active');
   } else if (state.status === 'WARNING_80') {
-    el.statusBadge.textContent = '額度逾 80%';
+    el.statusBadge.textContent = tr('badgeWarn80');
     el.statusBadge.classList.add('badge-warn');
   } else {
-    el.statusBadge.textContent = '就緒';
+    el.statusBadge.textContent = tr('badgeReady');
     el.statusBadge.classList.add('badge-idle');
   }
 
   const isYouTubeTab = Boolean(currentTab?.url?.startsWith('https://www.youtube.com/'));
   if (isRunningHere) {
-    el.toggleBtn.textContent = '■ 停止翻譯';
+    el.toggleBtn.textContent = tr('btnStop');
     el.toggleBtn.classList.add('is-stop');
     el.toggleBtn.disabled = false;
   } else {
-    el.toggleBtn.textContent = isYouTubeTab ? '▶ 開始翻譯目前直播' : '請先切換至 YouTube 分頁';
+    el.toggleBtn.textContent = isYouTubeTab ? tr('btnStart') : tr('btnNeedYouTube');
     el.toggleBtn.classList.remove('is-stop');
     el.toggleBtn.disabled = !isYouTubeTab;
   }
 
   if (settings.mode === 'budget') {
-    el.usageSummary.textContent = `$${cost} / $${Number(settings.dailyMaxUsd).toFixed(2)} USD (${pct}%)`;
+    el.usageSummary.textContent = tr('usageBudgetSummary', {
+      cost,
+      maxUsd: Number(settings.dailyMaxUsd).toFixed(2),
+      pct,
+    });
   } else {
-    el.usageSummary.textContent = `${mins} / ${settings.dailyMaxMinutes} 分｜${reqs} / ${settings.dailyMaxRequests} 次`;
+    el.usageSummary.textContent = tr('usageFreeSummary', {
+      mins,
+      maxMin: settings.dailyMaxMinutes,
+      reqs,
+      maxReq: settings.dailyMaxRequests,
+    });
   }
+
   el.usageBar.style.width = `${pct}%`;
   el.usageBar.className = 'progress-fill';
   if (ratio >= 1 || state.status === 'QUOTA_EXHAUSTED') el.usageBar.classList.add('is-danger');
   else if (ratio >= 0.8) el.usageBar.classList.add('is-warn');
 
-  el.costEstimate.textContent = `估算費用：約 $${cost} USD（僅供參考）`;
+  el.costEstimate.textContent = tr('costEstimate', { cost });
   el.unlockBtn.hidden = !usage.quotaExhausted;
+}
 
+function renderState(state) {
+  currentState = state;
+  const settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
+
+  el.uiLanguage.value = settings.uiLanguage || 'auto';
+  el.displayMode.value = settings.displayMode || 'bilingual';
   el.targetLanguage.value = settings.targetLanguage || 'zh-Hant';
   el.customTargetLanguage.value = settings.customTargetLanguage || '';
-  syncLanguageVisibility(el.targetLanguage.value);
-  el.displayMode.value = settings.displayMode || 'bilingual';
   el.fontSize.value = settings.fontSize || 'medium';
   el.opacity.value = settings.opacity;
-  el.opacityValue.textContent = `${Math.round(Number(settings.opacity) * 100)}%`;
 
   el.apiKey.value = settings.apiKey || '';
   el.translatorProvider.value = settings.translatorProvider || 'gemini';
   el.translatorApiKey.value = settings.translatorApiKey || '';
   el.translatorModel.value = settings.translatorModel || '';
   el.translatorBaseUrl.value = settings.translatorBaseUrl || '';
-  syncProviderUI(el.translatorProvider.value);
 
   for (const r of el.modeRadios) {
     r.checked = r.value === settings.mode;
@@ -186,10 +236,15 @@ function renderState(state) {
   el.dailyMaxMinutes.value = settings.dailyMaxMinutes;
   el.dailyMaxRequests.value = settings.dailyMaxRequests;
   el.dailyMaxUsd.value = settings.dailyMaxUsd;
+
+  applyUiLanguage(el.uiLanguage.value);
+  syncDisplayModeUI();
+  renderDynamicStatus(state, settings);
 }
 
 function collectSettingsFromForm() {
   return {
+    uiLanguage: el.uiLanguage.value || 'auto',
     apiKey: el.apiKey.value.trim(),
     translatorProvider: el.translatorProvider.value || 'gemini',
     translatorApiKey: el.translatorApiKey.value.trim(),
@@ -214,16 +269,79 @@ async function refreshState() {
   if (state) renderState(state);
 }
 
+function bindInlineTwoStepButton(button, defaultText, confirmText, onConfirmed) {
+  let armed = false;
+  let timer = null;
+  let curDefault = defaultText;
+  let curConfirm = confirmText;
+
+  function disarm() {
+    armed = false;
+    button.textContent = curDefault;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  button.addEventListener('click', async () => {
+    if (!armed) {
+      armed = true;
+      button.textContent = curConfirm;
+      timer = setTimeout(disarm, 3500);
+      return;
+    }
+    disarm();
+    await onConfirmed();
+  });
+
+  return {
+    updateLabels(nextDefault, nextConfirm) {
+      curDefault = nextDefault;
+      curConfirm = nextConfirm;
+      button.textContent = armed ? curConfirm : curDefault;
+    },
+  };
+}
+
+resetButtonCtrl = bindInlineTwoStepButton(
+  el.resetUsageBtn,
+  tr('btnResetUsage'),
+  tr('btnResetUsageConfirm'),
+  async () => {
+    const res = await extApi.runtime.sendMessage({ type: MSG.RESET_USAGE });
+    if (res?.state) renderState(res.state);
+    showFeedback(tr('msgResetDone'), 'ok');
+  },
+);
+
+unlockButtonCtrl = bindInlineTwoStepButton(
+  el.unlockBtn,
+  tr('btnUnlockQuota'),
+  tr('btnUnlockQuotaConfirm'),
+  async () => {
+    const res = await extApi.runtime.sendMessage({ type: MSG.UNLOCK_QUOTA });
+    if (res?.state) renderState(res.state);
+    showFeedback(tr('msgUnlocked'), 'ok');
+  },
+);
+
+el.uiLanguage.addEventListener('change', async () => {
+  applyUiLanguage(el.uiLanguage.value);
+  const settings = collectSettingsFromForm();
+  if (currentState) renderDynamicStatus(currentState, settings);
+  const res = await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings });
+  if (res?.ok && res.state) currentState = res.state;
+});
+
 for (const r of el.modeRadios) {
   r.addEventListener('change', () => syncModeVisibility(getSelectedMode()));
 }
 
-el.targetLanguage.addEventListener('change', () => syncLanguageVisibility(el.targetLanguage.value));
+el.displayMode.addEventListener('change', syncDisplayModeUI);
+el.targetLanguage.addEventListener('change', syncDisplayModeUI);
 el.translatorProvider.addEventListener('change', () => syncProviderUI(el.translatorProvider.value));
-
-el.opacity.addEventListener('input', () => {
-  el.opacityValue.textContent = `${Math.round(Number(el.opacity.value) * 100)}%`;
-});
+el.opacity.addEventListener('input', updateOpacityLabel);
 
 el.saveBtn.addEventListener('click', async () => {
   const settings = collectSettingsFromForm();
@@ -231,32 +349,36 @@ el.saveBtn.addEventListener('click', async () => {
   const res = await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings });
   if (res?.ok) {
     renderState(res.state);
-    showFeedback('全部設定已儲存（外觀與字幕模式已即時套用）', 'ok');
+    showFeedback(tr('msgSaved'), 'ok');
   } else {
-    showFeedback(res?.error || '儲存失敗', 'error');
+    showFeedback(res?.error || tr('msgSaveFailed'), 'error');
   }
 });
 
 el.testKeyBtn.addEventListener('click', async () => {
   const key = el.apiKey.value.trim();
-  showFeedback('正在測試 Gemini 語音金鑰連線…');
-  const res = await extApi.runtime.sendMessage({ type: MSG.TEST_API_KEY, apiKey: key });
+  showFeedback(tr('msgTestingSpeech'));
+  const res = await extApi.runtime.sendMessage({
+    type: MSG.TEST_API_KEY,
+    apiKey: key,
+    uiLanguage: el.uiLanguage.value,
+  });
   if (res?.ok) {
-    showFeedback(res.message || '連線測試成功', 'ok');
+    showFeedback(res.message || tr('msgTestSuccess'), 'ok');
   } else {
-    showFeedback(res?.error || '連線測試失敗', 'error');
+    showFeedback(res?.error || tr('msgTestFailed'), 'error');
   }
 });
 
 el.testTranslatorBtn.addEventListener('click', async () => {
   const settings = collectSettingsFromForm();
   if (!(await ensureCustomOriginPermission(settings))) return;
-  showFeedback('正在測試翻譯模型連線…');
+  showFeedback(tr('msgTestingTranslator'));
   const res = await extApi.runtime.sendMessage({ type: MSG.TEST_TRANSLATOR, settings });
   if (res?.ok) {
-    showFeedback(res.message || '翻譯模型測試成功', 'ok');
+    showFeedback(res.message || tr('msgTestSuccess'), 'ok');
   } else {
-    showFeedback(res?.error || '翻譯模型測試失敗', 'error');
+    showFeedback(res?.error || tr('msgTestFailed'), 'error');
   }
 });
 
@@ -270,7 +392,7 @@ el.toggleBtn.addEventListener('click', async () => {
   if (isRunningHere) {
     const res = await extApi.runtime.sendMessage({ type: MSG.STOP_SESSION });
     if (res?.state) renderState(res.state);
-    showFeedback('已停止翻譯', 'info');
+    showFeedback(tr('msgStopped'), 'info');
     return;
   }
 
@@ -285,51 +407,15 @@ el.toggleBtn.addEventListener('click', async () => {
   }
   const res = await extApi.runtime.sendMessage({ type: MSG.START_SESSION, tabId: currentTab.id });
   if (res?.ok) {
-    showFeedback('已啟動翻譯，字幕將顯示於 YouTube 播放器內', 'ok');
+    showFeedback(tr('msgStarted'), 'ok');
     await refreshState();
   } else {
-    showFeedback(res?.error || '啟動失敗', 'error');
+    showFeedback(res?.error || tr('msgTestFailed'), 'error');
     await refreshState();
   }
 });
 
-function bindInlineTwoStepButton(button, defaultText, confirmText, onConfirmed) {
-  let armed = false;
-  let timer = null;
-
-  function disarm() {
-    armed = false;
-    button.textContent = defaultText;
-    if (timer) {
-      clearTimeout(timer);
-      timer = null;
-    }
-  }
-
-  button.addEventListener('click', async () => {
-    if (!armed) {
-      armed = true;
-      button.textContent = confirmText;
-      timer = setTimeout(disarm, 3500);
-      return;
-    }
-    disarm();
-    await onConfirmed();
-  });
-}
-
-bindInlineTwoStepButton(el.resetUsageBtn, '重設今日計數', '再次點擊確認重設', async () => {
-  const res = await extApi.runtime.sendMessage({ type: MSG.RESET_USAGE });
-  if (res?.state) renderState(res.state);
-  showFeedback('已重設今日本地用量計數', 'ok');
-});
-
-bindInlineTwoStepButton(el.unlockBtn, '解除配額鎖定', '再次點擊確認解鎖', async () => {
-  const res = await extApi.runtime.sendMessage({ type: MSG.UNLOCK_QUOTA });
-  if (res?.state) renderState(res.state);
-  showFeedback('已解除配額鎖定', 'ok');
-});
-
+applyUiLanguage('auto');
 refreshState().catch((err) => {
-  showFeedback(`讀取狀態失敗：${err?.message || '未知錯誤'}`, 'error');
+  showFeedback(tr('msgReadStateFailed', { err: err?.message || '' }), 'error');
 });

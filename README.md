@@ -7,7 +7,11 @@
 - **跨瀏覽器一份程式碼**：同時支援 **Firefox（140+）** 與 **Chrome（MV3）**，免裝虛擬音效卡或本機 Python 後端。
 - **不依賴 YouTube 內建 CC**：直接從頁面 `<video>` 以 Web Audio API 分流音訊（保持原聲正常播放），沒開自動字幕的直播也能即時翻譯。
 - **可指定目標翻譯語言**：內建繁體中文（台灣）、簡體中文、英文、日文、韓文、西班牙文、法文、德文、泰文、越南文，並支援自訂任何其他語言名稱；原文已屬目標語言時自動跳過省額度。
-- **雙語／純翻譯字幕即時切換**：可選擇顯示「原文＋譯文」雙語字幕，或切換為「僅顯示翻譯字幕」極簡模式；全螢幕自動跟隨、頂部拖曳把手可上下調整高度。
+- **多語系 UI 介面**：預設依使用者系統／瀏覽器語言自動顯示（支援繁體中文、簡體中文、English、日本語、한국어），亦可於彈窗右上角隨時手動切換並即時生效；同時內建雙商店標準 `_locales/` 語系檔。
+- **三種字幕顯示模式即時切換**：
+  - **雙語字幕（原文＋譯文）**
+  - **僅顯示翻譯字幕**
+  - **僅即時原文字幕（不翻譯）**：完全不呼叫文字翻譯 LLM，零翻譯費用與零翻譯延遲，只靠即時語音轉錄即可顯示字幕。
 - **多供應商翻譯引擎**：
   - **語音辨識（聽直播）**：使用 `gemini-3.5-transcribe-live`（支援 80+ 語言自動偵測，支援 Google AI Studio 免費額度）。
   - **文字翻譯（自由選用）**：
@@ -46,8 +50,8 @@ npm run package
 ```
 
 執行 `npm run package` 後會在 `dist/` 產出：
-- `dist/live-bilingual-subtitles-firefox-v1.1.0.zip`（上傳 Firefox AMO）
-- `dist/live-bilingual-subtitles-chrome-v1.1.0.zip`（上傳 Chrome Web Store）
+- `dist/live-bilingual-subtitles-firefox-v1.2.0.zip`（上傳 Firefox AMO）
+- `dist/live-bilingual-subtitles-chrome-v1.2.0.zip`（上傳 Chrome Web Store）
 - `dist/chrome/`（Chrome 本地試用目錄）
 
 ---

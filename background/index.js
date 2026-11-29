@@ -1,6 +1,7 @@
 import { extApi } from '../shared/browser-api.js';
 import { DEFAULT_SETTINGS, MSG, STORAGE_KEYS } from '../shared/constants.js';
 import { createBudgetGuard, isQuotaOrAuthError } from '../shared/budget-guard.js';
+import { resolveUiLanguage, t } from '../shared/i18n.js';
 import {
   buildTranslationRequest,
   createTranslationQueue,
@@ -42,6 +43,11 @@ export function createBackgroundController({
     await storage.local.set({ [STORAGE_KEYS.USAGE]: snap.usage });
   }
 
+  function getUiLang(overridePref) {
+    const pref = overridePref ?? budgetGuard.getSnapshot().settings.uiLanguage;
+    return resolveUiLanguage(pref);
+  }
+
   function sendToTab(tabId, message) {
     const port = portsByTab.get(tabId);
     if (!port) return;
@@ -66,7 +72,7 @@ export function createBackgroundController({
       if (nextState === 'QUOTA_STOPPED') {
         sendToTab(prevTabId, {
           type: MSG.QUOTA_STOPPED,
-          reason: reason || '已達 API 額度上限，已自動停止翻譯以避免額外費用',
+          reason: reason || t(getUiLang(), 'bgQuotaStoppedDefault'),
         });
       } else {
         sendToTab(prevTabId, {
@@ -89,7 +95,7 @@ export function createBackgroundController({
       sendToTab(activeTabId, {
         type: MSG.BUDGET_WARNING,
         usageRatio: check.usageRatio,
-        message: '今日額度已達 80%，接近上限後將自動停止翻譯。',
+        message: t(getUiLang(), 'bgWarn80'),
       });
     }
     if (!check.allowed) {
@@ -154,15 +160,19 @@ export function createBackgroundController({
   function startSessionForTab(tabId, options = {}) {
     const preserveSubtitles = Boolean(options.preserveSubtitles);
     const snap = budgetGuard.getSnapshot();
+    const uiLang = getUiLang(snap.settings.uiLanguage);
     if (!snap.settings.apiKey?.trim()) {
-      return { ok: false, error: '請先填入 Gemini API Key（用於即時語音辨識）' };
+      return { ok: false, error: t(uiLang, 'bgNeedGeminiKey') };
     }
-    const transCfg = resolveTranslatorConfig(snap.settings);
-    if ((transCfg.provider === 'openai' || transCfg.provider === 'claude') && !transCfg.apiKey) {
-      return { ok: false, error: `請先填入 ${transCfg.provider.toUpperCase()} 翻譯 API Key` };
-    }
-    if (transCfg.provider === 'openai_compatible' && !transCfg.baseUrl) {
-      return { ok: false, error: '請先填入自訂端點 Base URL（例如 https://api.deepseek.com/v1）' };
+    const sourceOnly = snap.settings.displayMode === 'source_only';
+    if (!sourceOnly) {
+      const transCfg = resolveTranslatorConfig(snap.settings);
+      if ((transCfg.provider === 'openai' || transCfg.provider === 'claude') && !transCfg.apiKey) {
+        return { ok: false, error: t(uiLang, 'bgNeedProviderKey', { provider: transCfg.provider.toUpperCase() }) };
+      }
+      if (transCfg.provider === 'openai_compatible' && !transCfg.baseUrl) {
+        return { ok: false, error: t(uiLang, 'bgNeedBaseUrl') };
+      }
     }
     const check = budgetGuard.canProceed();
     if (!check.allowed) {
@@ -170,14 +180,14 @@ export function createBackgroundController({
       return { ok: false, error: check.reason };
     }
     if (!portsByTab.has(tabId)) {
-      return { ok: false, error: '請先開啟 YouTube 直播或影片分頁，並重新整理後再試' };
+      return { ok: false, error: t(uiLang, 'bgNeedYouTubeTab') };
     }
 
     // 全域單例獨佔：自動停止先前分頁的會話
     if (activeTabId !== null && activeTabId !== tabId) {
-      stopActiveSession('STOPPED', '已在其他分頁啟動翻譯');
+      stopActiveSession('STOPPED', t(uiLang, 'bgTakenOver'));
     } else if (activeSession) {
-      stopActiveSession('STOPPED', '重新啟動會話');
+      stopActiveSession('STOPPED', '');
     }
 
     activeTabId = tabId;
@@ -207,7 +217,10 @@ export function createBackgroundController({
         if (activeTabId !== tabId) return;
         const id = nextSubtitleId++;
         sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text, languageCode });
-        translationQueue.enqueue({ id, text, languageCode });
+        const curSettings = budgetGuard.getSnapshot().settings;
+        if (curSettings.displayMode !== 'source_only') {
+          translationQueue.enqueue({ id, text, languageCode });
+        }
       },
       onQuotaError(err) {
         if (activeTabId !== tabId) return;
@@ -227,14 +240,16 @@ export function createBackgroundController({
         fontSize: snap.settings.fontSize,
         opacity: snap.settings.opacity,
         displayMode: snap.settings.displayMode || 'bilingual',
+        uiLang,
       },
     });
     return { ok: true, status: sessionState };
   }
 
-  async function testApiKey(apiKey) {
+  async function testApiKey(apiKey, uiLangOverride) {
+    const uiLang = getUiLang(uiLangOverride);
     const trimmed = String(apiKey || '').trim();
-    if (!trimmed) return { ok: false, error: '請先輸入 Gemini API Key' };
+    if (!trimmed) return { ok: false, error: t(uiLang, 'bgNeedGeminiKey') };
     try {
       const req = buildTranslationRequest({ text: 'Hello', provider: 'gemini' });
       const res = await fetchImpl(req.url, {
@@ -245,22 +260,23 @@ export function createBackgroundController({
       if (!res.ok) {
         const txt = typeof res.text === 'function' ? await res.text() : '';
         const info = isQuotaOrAuthError({ status: res.status, message: txt });
-        return { ok: false, error: info.reason || `連線失敗（HTTP ${res.status}）` };
+        return { ok: false, error: info.reason || `HTTP ${res.status}` };
       }
-      return { ok: true, message: 'Gemini 語音金鑰驗證成功，可正常連線' };
+      return { ok: true, message: t(uiLang, 'bgGeminiTestOk') };
     } catch (err) {
-      return { ok: false, error: `網路連線失敗：${err?.message || '未知錯誤'}` };
+      return { ok: false, error: t(uiLang, 'bgNetworkFailed', { err: err?.message || '' }) };
     }
   }
 
   async function testTranslatorConnection(candidateSettings = {}) {
     const merged = { ...budgetGuard.getSnapshot().settings, ...candidateSettings };
+    const uiLang = getUiLang(merged.uiLanguage);
     const cfg = resolveTranslatorConfig(merged);
     if (cfg.provider !== 'openai_compatible' && !cfg.apiKey) {
-      return { ok: false, error: '請先填入翻譯模型 API Key' };
+      return { ok: false, error: t(uiLang, 'bgNeedProviderKey', { provider: cfg.provider.toUpperCase() }) };
     }
     if (cfg.provider === 'openai_compatible' && !cfg.baseUrl) {
-      return { ok: false, error: '請先填入自訂端點 Base URL' };
+      return { ok: false, error: t(uiLang, 'bgNeedBaseUrl') };
     }
     try {
       const req = buildTranslationRequest({
@@ -278,16 +294,16 @@ export function createBackgroundController({
       if (!res.ok) {
         const txt = typeof res.text === 'function' ? await res.text() : '';
         const info = isQuotaOrAuthError({ status: res.status, message: txt });
-        return { ok: false, error: info.reason || `翻譯模型連線失敗（HTTP ${res.status}）` };
+        return { ok: false, error: info.reason || `HTTP ${res.status}` };
       }
       const json = await res.json();
       const parsed = parseTranslationResponse(cfg.provider, json);
       return {
         ok: true,
-        message: `翻譯模型驗證成功（${cfg.model} → ${parsed.text || 'OK'}）`,
+        message: t(uiLang, 'bgTranslatorTestOk', { model: cfg.model, sample: parsed.text || 'OK' }),
       };
     } catch (err) {
-      return { ok: false, error: `翻譯模型網路連線失敗：${err?.message || '未知錯誤'}` };
+      return { ok: false, error: t(uiLang, 'bgNetworkFailed', { err: err?.message || '' }) };
     }
   }
 
@@ -410,6 +426,7 @@ export function createBackgroundController({
               fontSize: snap.settings.fontSize,
               opacity: snap.settings.opacity,
               displayMode: snap.settings.displayMode || 'bilingual',
+              uiLang: getUiLang(snap.settings.uiLanguage),
             },
           });
         }
@@ -431,7 +448,7 @@ export function createBackgroundController({
       }
 
       case MSG.TEST_API_KEY:
-        return testApiKey(msg.apiKey);
+        return testApiKey(msg.apiKey, msg.uiLanguage);
 
       case MSG.TEST_TRANSLATOR:
         return testTranslatorConnection(msg.settings);

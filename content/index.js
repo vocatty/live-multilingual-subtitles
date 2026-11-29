@@ -1,5 +1,6 @@
 import { extApi } from '../shared/browser-api.js';
 import { MSG } from '../shared/constants.js';
+import { resolveUiLanguage, t } from '../shared/i18n.js';
 import { createVideoAudioCapture } from './audio-capture.js';
 import { createSubtitleOverlay } from './subtitle-overlay.js';
 
@@ -15,6 +16,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
   let wsPausedInBackground = false;
   let hiddenDisconnectTimer = null;
   let keepaliveTimer = null;
+  let currentUiLang = resolveUiLanguage('auto');
 
   function ensureOverlay() {
     const player = document.querySelector('#movie_player') || document.body;
@@ -115,10 +117,11 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
   }
 
   async function startLocalCapture(appearance, preserveSubtitles = false) {
+    if (appearance?.uiLang) currentUiLang = appearance.uiLang;
     const video = document.querySelector('#movie_player video') || document.querySelector('video');
     if (!video) {
-      ensureOverlay().showBanner('目前頁面找不到播放中的 YouTube 影片', 'warn');
-      post({ type: MSG.STOP_SESSION, reason: '找不到影片元素' });
+      ensureOverlay().showBanner(t(currentUiLang, 'overlayNoVideo'), 'warn');
+      post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayNoVideo') });
       return;
     }
 
@@ -151,12 +154,12 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
       startKeepalive();
       syncAudioPauseState();
       if (!preserveSubtitles) {
-        ui.showBanner('已啟動即時雙語字幕（自動偵測語言）', 'info');
+        ui.showBanner(t(currentUiLang, 'overlayStartedBanner'), 'info');
       }
     } catch (err) {
       stopLocalCapture(false, true);
-      ui.showBanner(`音訊擷取失敗：${err?.message || '未知錯誤'}`, 'error');
-      post({ type: MSG.STOP_SESSION, reason: '音訊擷取失敗' });
+      ui.showBanner(t(currentUiLang, 'overlayCaptureFailed', { err: err?.message || '' }), 'error');
+      post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayCaptureFailed', { err: err?.message || '' }) });
     }
   }
 
@@ -185,7 +188,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
         case MSG.QUOTA_STOPPED:
           stopLocalCapture(false, true);
           ensureOverlay().showBanner(
-            msg.reason || '已達 API 額度上限，已自動停止翻譯以避免額外費用',
+            msg.reason || t(currentUiLang, 'bgQuotaStoppedDefault'),
             'error',
           );
           break;
@@ -196,6 +199,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
           }
           break;
         case MSG.APPEARANCE_UPDATE:
+          if (msg.appearance?.uiLang) currentUiLang = msg.appearance.uiLang;
           if (overlay && msg.appearance) overlay.setAppearance(msg.appearance);
           break;
         default:
@@ -226,7 +230,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
   window.addEventListener('yt-navigate-finish', () => {
     if (sessionActive || userWantedActive) {
       stopLocalCapture(true, true);
-      post({ type: MSG.STOP_SESSION, reason: '已切換影片，自動停止翻譯以節省額度' });
+      post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayNavStopped') });
     }
   });
 

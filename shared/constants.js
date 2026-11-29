@@ -79,6 +79,7 @@ export const PRICING = Object.freeze({
 });
 
 export const DEFAULT_SETTINGS = Object.freeze({
+  uiLanguage: 'auto', // 'auto' | 'zh-Hant' | 'zh-Hans' | 'en' | 'ja' | 'ko'
   apiKey: '', // Gemini API Key（用於語音轉錄；翻譯供應商為 gemini 時自動共用）
   translatorProvider: 'gemini', // 'gemini' | 'openai' | 'claude' | 'openai_compatible'
   translatorApiKey: '',

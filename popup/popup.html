@@ -3,13 +3,23 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>直播即時多語翻譯字幕</title>
+  <title>Live Multilingual Subtitles</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header class="header">
-    <h1>直播即時翻譯字幕</h1>
-    <span id="statusBadge" class="badge badge-idle">就緒</span>
+    <h1 id="appTitle" data-i18n="appTitle">直播即時翻譯字幕</h1>
+    <div class="header-right">
+      <select id="uiLanguage" class="lang-select" aria-label="UI Language">
+        <option value="auto" data-i18n="uiLangAuto">系統語言（自動）</option>
+        <option value="zh-Hant">繁體中文</option>
+        <option value="zh-Hans">简体中文</option>
+        <option value="en">English</option>
+        <option value="ja">日本語</option>
+        <option value="ko">한국어</option>
+      </select>
+      <span id="statusBadge" class="badge badge-idle">就緒</span>
+    </div>
   </header>
 
   <main class="container">
@@ -18,14 +28,14 @@
 
     <section class="card">
       <div class="usage-row">
-        <span class="label">今日用量</span>
+        <span class="label" data-i18n="labelDailyUsage">今日用量</span>
         <span id="usageSummary" class="value">0.0 / 60 分｜0 / 800 次</span>
       </div>
       <div class="progress-track">
         <div id="usageBar" class="progress-fill"></div>
       </div>
       <div class="usage-footer">
-        <span id="costEstimate" class="hint">估算費用：約 $0.000（僅供參考）</span>
+        <span id="costEstimate" class="hint">估算費用：約 $0.000 USD</span>
         <div class="usage-actions">
           <button id="resetUsageBtn" class="btn-link" type="button">重設今日計數</button>
           <button id="unlockBtn" class="btn-danger-link" type="button" hidden>解除配額鎖定</button>
@@ -34,127 +44,130 @@
     </section>
 
     <section class="card">
-      <h2>語言與字幕顯示</h2>
+      <h2 data-i18n="secLangAndDisplay">語言與字幕顯示</h2>
       <div class="field-grid">
         <label class="field">
-          <span>翻譯目標語言</span>
-          <select id="targetLanguage">
-            <option value="zh-Hant">繁體中文（台灣）</option>
-            <option value="zh-Hans">簡體中文</option>
-            <option value="en">英文 (English)</option>
-            <option value="ja">日文 (日本語)</option>
-            <option value="ko">韓文 (한국어)</option>
-            <option value="es">西班牙文 (Español)</option>
-            <option value="fr">法文 (Français)</option>
-            <option value="de">德文 (Deutsch)</option>
-            <option value="th">泰文 (ไทย)</option>
-            <option value="vi">越南文 (Tiếng Việt)</option>
-            <option value="custom">自訂語言…</option>
+          <span data-i18n="labelDisplayMode">字幕模式</span>
+          <select id="displayMode">
+            <option value="bilingual" data-i18n="optBilingual">雙語字幕（原文＋譯文）</option>
+            <option value="translated_only" data-i18n="optTranslatedOnly">僅顯示翻譯字幕</option>
+            <option value="source_only" data-i18n="optSourceOnly">僅即時原文字幕（不翻譯）</option>
           </select>
         </label>
-        <label class="field">
-          <span>字幕模式</span>
-          <select id="displayMode">
-            <option value="bilingual">雙語字幕（原文＋譯文）</option>
-            <option value="translated_only">僅顯示翻譯字幕</option>
+        <label id="targetLanguageField" class="field">
+          <span data-i18n="labelTargetLanguage">翻譯目標語言</span>
+          <select id="targetLanguage">
+            <option value="zh-Hant">繁體中文（台灣）</option>
+            <option value="zh-Hans">简体中文</option>
+            <option value="en">English</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="es">Español</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+            <option value="th">ไทย</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="custom">Custom…</option>
           </select>
         </label>
         <label id="customLanguageField" class="field full" hidden>
-          <span>自訂目標語言名稱</span>
-          <input id="customTargetLanguage" type="text" placeholder="例如：粵語、印尼文、義大利文">
+          <span data-i18n="labelCustomTargetLang">自訂目標語言名稱</span>
+          <input id="customTargetLanguage" type="text" data-i18n-placeholder="phCustomTargetLang" placeholder="例如：粵語、印尼文、義大利文">
         </label>
         <label class="field">
-          <span>字體大小</span>
+          <span data-i18n="labelFontSize">字體大小</span>
           <select id="fontSize">
-            <option value="small">小</option>
-            <option value="medium" selected>中</option>
-            <option value="large">大</option>
+            <option value="small" data-i18n="optSmall">小</option>
+            <option value="medium" data-i18n="optMedium" selected>中</option>
+            <option value="large" data-i18n="optLarge">大</option>
           </select>
         </label>
         <label class="field">
-          <span>背景不透明度（<span id="opacityValue">80%</span>）</span>
+          <span id="opacityLabel">背景不透明度（80%）</span>
           <input id="opacity" type="range" min="0.3" max="1" step="0.05" value="0.8">
         </label>
       </div>
     </section>
 
     <section class="card">
-      <h2>API 與翻譯模型設定</h2>
+      <h2 data-i18n="secApiAndModel">API 與翻譯模型設定</h2>
       <label class="field full">
-        <span>① 語音辨識 Key（Gemini Live Transcribe，必填）</span>
+        <span data-i18n="labelSpeechKey">① 語音辨識 Key（Gemini Live Transcribe，必填）</span>
         <div class="api-row">
-          <input id="apiKey" type="password" placeholder="貼上你的 Gemini API Key" autocomplete="off">
-          <button id="testKeyBtn" class="btn-secondary" type="button">測試</button>
+          <input id="apiKey" type="password" data-i18n-placeholder="phGeminiKey" placeholder="貼上你的 Gemini API Key" autocomplete="off">
+          <button id="testKeyBtn" class="btn-secondary" type="button" data-i18n="btnTest">測試</button>
         </div>
       </label>
 
-      <label class="field full">
-        <span>② 文字翻譯供應商</span>
-        <select id="translatorProvider">
-          <option value="gemini">Google Gemini（預設，可共用上方 Key）</option>
-          <option value="openai">OpenAI（ChatGPT）</option>
-          <option value="claude">Anthropic（Claude）</option>
-          <option value="openai_compatible">OpenAI 相容自訂端點（DeepSeek / Groq / OpenRouter / Ollama）</option>
-        </select>
-      </label>
-
-      <label id="translatorBaseUrlField" class="field full" hidden>
-        <span>自訂端點 Base URL</span>
-        <input id="translatorBaseUrl" type="url" placeholder="https://api.deepseek.com/v1">
-      </label>
-
-      <div class="field-grid">
+      <div id="translatorSection" class="translator-section">
         <label class="field full">
-          <span id="translatorKeyLabel">翻譯 API Key（選 Gemini 時留空即共用上方 Key）</span>
-          <div class="api-row">
-            <input id="translatorApiKey" type="password" placeholder="留空則共用 Gemini Key" autocomplete="off">
-            <button id="testTranslatorBtn" class="btn-secondary" type="button">測試翻譯</button>
-          </div>
+          <span data-i18n="labelProvider">② 文字翻譯供應商</span>
+          <select id="translatorProvider">
+            <option value="gemini" data-i18n="optProviderGemini">Google Gemini（預設，可共用上方 Key）</option>
+            <option value="openai" data-i18n="optProviderOpenai">OpenAI（ChatGPT）</option>
+            <option value="claude" data-i18n="optProviderClaude">Anthropic（Claude）</option>
+            <option value="openai_compatible" data-i18n="optProviderCustom">OpenAI 相容自訂端點（DeepSeek / Groq / OpenRouter / Ollama）</option>
+          </select>
         </label>
-        <label class="field full">
-          <span>翻譯模型名稱（留空使用建議預設）</span>
-          <input id="translatorModel" type="text" placeholder="gemini-3.5-flash-lite">
+
+        <label id="translatorBaseUrlField" class="field full" hidden>
+          <span data-i18n="labelBaseUrl">自訂端點 Base URL</span>
+          <input id="translatorBaseUrl" type="url" placeholder="https://api.deepseek.com/v1">
         </label>
+
+        <div class="field-grid">
+          <label class="field full">
+            <span id="translatorKeyLabel">翻譯 API Key</span>
+            <div class="api-row">
+              <input id="translatorApiKey" type="password" autocomplete="off">
+              <button id="testTranslatorBtn" class="btn-secondary" type="button" data-i18n="btnTestTranslator">測試翻譯</button>
+            </div>
+          </label>
+          <label class="field full">
+            <span data-i18n="labelModelName">翻譯模型名稱（留空使用建議預設）</span>
+            <input id="translatorModel" type="text" placeholder="gemini-3.5-flash-lite">
+          </label>
+        </div>
       </div>
 
-      <p class="hint">
-        建議使用 Google AI Studio <strong>未綁定信用卡（Free Tier）</strong>的 Gemini Key 搭配免費安全模式，額度用完立即停機零帳單風險。
+      <p class="hint" data-i18n="hintFreeKey">
+        建議使用 Google AI Studio 未綁定信用卡（Free Tier）的 Gemini Key 搭配免費安全模式，額度用完立即停機零帳單風險。
       </p>
     </section>
 
     <section class="card">
-      <h2>額度保護設定</h2>
+      <h2 data-i18n="secBudget">額度保護設定</h2>
       <div class="radio-group">
         <label class="radio-label">
           <input type="radio" name="budgetMode" value="free" checked>
-          <span>免費安全模式</span>
+          <span data-i18n="modeFree">免費安全模式</span>
         </label>
         <label class="radio-label">
           <input type="radio" name="budgetMode" value="budget">
-          <span>自訂預算模式</span>
+          <span data-i18n="modeBudget">自訂預算模式</span>
         </label>
       </div>
 
       <div id="freeModeFields" class="field-grid">
         <label class="field">
-          <span>每日音訊上限（分鐘）</span>
+          <span data-i18n="labelMaxMinutes">每日音訊上限（分鐘）</span>
           <input id="dailyMaxMinutes" type="number" min="1" max="1440" step="1" value="60">
         </label>
         <label class="field">
-          <span>每日翻譯請求上限（次）</span>
+          <span data-i18n="labelMaxRequests">每日翻譯請求上限（次）</span>
           <input id="dailyMaxRequests" type="number" min="1" max="50000" step="10" value="800">
         </label>
       </div>
 
       <div id="budgetModeFields" class="field-grid" hidden>
         <label class="field full">
-          <span>每日估算費用上限（USD）</span>
+          <span data-i18n="labelMaxUsd">每日估算費用上限（USD）</span>
           <input id="dailyMaxUsd" type="number" min="0.01" max="100" step="0.05" value="0.20">
         </label>
       </div>
     </section>
 
-    <button id="saveBtn" class="btn-save" type="button">儲存全部設定</button>
+    <button id="saveBtn" class="btn-save" type="button" data-i18n="btnSaveAll">儲存全部設定</button>
   </main>
 
   <script type="module" src="popup.js"></script>

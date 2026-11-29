@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "Live Multilingual Subtitles for YouTube"
+  },
+  "extShortName": {
+    "message": "Live Subtitles"
+  },
+  "extDescription": {
+    "message": "Auto-detect livestream speech language and translate YouTube livestreams in real time with bilingual/translated-only subtitles, multi-LLM support, and strict quota shutoff."
+  }
+}

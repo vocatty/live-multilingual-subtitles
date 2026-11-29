@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const INCLUDE_DIRS = ['icons', 'shared', 'background', 'content', 'popup'];
+const INCLUDE_DIRS = ['_locales', 'icons', 'shared', 'background', 'content', 'popup'];
 const INCLUDE_ROOT_FILES = ['LICENSE', 'PRIVACY.md'];
 
 const CRC_TABLE = (() => {
@@ -88,20 +88,28 @@ function createZipBuffer(files) {
   return Buffer.concat([...localParts, centralDir, eocd]);
 }
 
+function collectDirFiles(absDir, relPrefix, files) {
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const absPath = path.join(absDir, entry.name);
+    const relPath = `${relPrefix}/${entry.name}`;
+    if (entry.isDirectory()) {
+      collectDirFiles(absPath, relPath, files);
+    } else if (entry.isFile()) {
+      files.push({
+        name: relPath,
+        content: fs.readFileSync(absPath),
+      });
+    }
+  }
+}
+
 function collectRuntimeFiles(rootDir) {
   const files = [];
 
   for (const dir of INCLUDE_DIRS) {
     const absDir = path.join(rootDir, dir);
     if (!fs.existsSync(absDir)) continue;
-    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      const relPath = `${dir}/${entry.name}`;
-      files.push({
-        name: relPath,
-        content: fs.readFileSync(path.join(absDir, entry.name)),
-      });
-    }
+    collectDirFiles(absDir, dir, files);
   }
 
   for (const rootFile of INCLUDE_ROOT_FILES) {

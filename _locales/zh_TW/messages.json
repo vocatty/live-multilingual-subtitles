@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "直播即時多語翻譯字幕"
+  },
+  "extShortName": {
+    "message": "直播翻譯字幕"
+  },
+  "extDescription": {
+    "message": "自動偵測 YouTube 直播語音語言並即時翻譯成指定語言，支援雙語／純翻譯字幕切換、多款主流 AI 模型與額度熔斷保護。"
+  }
+}
