@@ -2,9 +2,11 @@
 
 本文件整理了上架 **Firefox Add-ons (AMO)** 與 **Chrome Web Store** 所需的完整欄位文案、權限審查理由與送審檢查清單，打開後台直接複製貼上即可。
 
-> **送審前必做檢查**：
-> 1. 將 `manifest.json` 的 `homepage_url` 改為你的實際 GitHub 倉庫網址，並將 `browser_specific_settings.gecko.id` 改為你的專屬識別碼（例如 `live-multilingual-subtitles@你的帳號.github.io`）。
-> 2. 執行 `npm test && npm run package`，確認產生最新的：
+> **已就緒之專案資訊**：
+> 1. GitHub 倉庫：`https://github.com/vocatty/live-multilingual-subtitles`
+> 2. Firefox AMO ID：`live-multilingual-subtitles@vocatty.github.io`
+> 3. 贊助連結（非台灣地區適用）：`https://ko-fi.com/Z1J32BHRUX`
+> 4. 上傳套件（已由 `npm run package` 產出）：
 >    - `dist/live-bilingual-subtitles-firefox-v1.4.0.zip`（上傳 Firefox AMO）
 >    - `dist/live-bilingual-subtitles-chrome-v1.4.0.zip`（上傳 Chrome Web Store）
 
@@ -34,7 +36,10 @@
   4. 按下「▶ 開始使用」即可於播放器內看到即時字幕，拖曳字幕頂部橫條可上下調整高度。
 
   【隱私與開源】
-  本套件為 MIT 開源專案，無任何開發者後端伺服器。所有 API Key 與偏好設定僅儲存於本機瀏覽器，音訊與文字僅於您手動按下「開始使用」時直接傳送至您指定的 AI 端點。
+  本套件為 MIT 開源專案（https://github.com/vocatty/live-multilingual-subtitles），無任何開發者後端伺服器。所有 API Key 與偏好設定僅儲存於本機瀏覽器，音訊與文字僅於您手動按下「開始使用」時直接傳送至您指定的 AI 端點。
+
+  【支持開源開發（自願贊助）】
+  本套件完全免費開源。若您位於非台灣地區並願意小額支持維護：https://ko-fi.com/Z1J32BHRUX（非台灣地區適用；台灣境內贊助方式將另行提供）。
 
 ---
 
@@ -60,7 +65,10 @@
   4. Click "▶ Start" to display live subtitles inside the player. Drag the subtle top bar vertically to reposition.
 
   PRIVACY & OPEN SOURCE
-  MIT-licensed with zero developer backend servers. API keys stay strictly in local browser storage, and audio/text are transmitted only when you explicitly start a session, directly to your chosen provider or local server.
+  MIT-licensed (https://github.com/vocatty/live-multilingual-subtitles) with zero developer backend servers. API keys stay strictly in local browser storage, and audio/text are transmitted only when you explicitly start a session, directly to your chosen provider or local server.
+
+  VOLUNTARY SUPPORT
+  100% free and open source. If you are outside Taiwan and would like to support development: https://ko-fi.com/Z1J32BHRUX (for supporters outside Taiwan; a Taiwan domestic option will be added later).
 
 ---
 
@@ -86,7 +94,10 @@
   4. 「▶ 開始」を押すとプレーヤー上に字幕が表示されます。上部のハンドルを上下ドラッグして高さ調整が可能です。
 
   【プライバシーとオープンソース】
-  MIT ライセンスのオープンソースであり、開発者サーバーは一切存在しません。API キーや設定はブラウザのローカルストレージのみに保存され、ユーザーが明示的に「開始」を押した間だけ、指定した AI エンドポイントへ直接送信されます。
+  MIT ライセンスのオープンソース（https://github.com/vocatty/live-multilingual-subtitles）であり、開発者サーバーは一切存在しません。API キーや設定はブラウザのローカルストレージのみに保存され、ユーザーが明示的に「開始」を押した間だけ、指定した AI エンドポイントへ直接送信されます。
+
+  【開発支援（任意）】
+  完全無料・オープンソースです。台湾以外の地域から応援いただける場合：https://ko-fi.com/Z1J32BHRUX（台湾以外の方向け）。
 
 ---
 
@@ -115,4 +126,4 @@
 - **Chrome Web Store 額外需要上傳的展示圖**（需在商店後台上傳，不包含在 `.zip` 內）：
   - 商店圖示：`icons/icon-128.png`（專案已內建！）
   - 截圖（至少 1 張，`1280x800` 或 `640x400` PNG/JPEG）：建議開啟一場外語 YouTube 直播，把雙語字幕與 Popup 設定面板一起截圖作為封面。
-- **Firefox AMO**：上傳 `dist/live-bilingual-subtitles-firefox-v1.4.0.zip` 後，在「隱私權政策」貼上 [PRIVACY.md](../PRIVACY.md)，並在「支援／贊助連結（Contribution URL）」填入你的贊助網址即可。
+- **Firefox AMO**：上傳 `dist/live-bilingual-subtitles-firefox-v1.4.0.zip` 後，在「隱私權政策」貼上 [PRIVACY.md](../PRIVACY.md)，並在「支援／贊助連結（Contribution URL）」填入 `https://ko-fi.com/Z1J32BHRUX` 即可。

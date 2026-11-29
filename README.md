@@ -67,6 +67,14 @@ npm run package
 
 ---
 
+## 支持開發（Donate）
+
+本套件完全免費開源、無任何付費鎖定功能。若覺得這個工具對你有幫助，歡迎自願小額贊助支持維護：
+- **Ko-fi（非台灣地區使用）**：[https://ko-fi.com/Z1J32BHRUX](https://ko-fi.com/Z1J32BHRUX)
+  *(註：受限於 PayPal 台灣境內轉帳規定，Ko-fi 僅供非台灣地區使用者贊助；台灣地區贊助管道將於日後另行提供。)*
+
+---
+
 ## 授權條款
 
 本專案採 [MIT License](./LICENSE) 開源釋出。

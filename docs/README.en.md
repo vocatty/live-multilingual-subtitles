@@ -67,6 +67,14 @@ npm run package
 
 ---
 
+## Support This Project (Donate)
+
+This extension is 100% free and open source with no paywalled features. If you find it helpful, voluntary support is greatly appreciated:
+- **Ko-fi (For supporters outside Taiwan)**: [https://ko-fi.com/Z1J32BHRUX](https://ko-fi.com/Z1J32BHRUX)
+  *(Note: Due to regional PayPal transfer rules, Ko-fi is for international supporters outside Taiwan. A domestic option for Taiwan supporters will be provided separately.)*
+
+---
+
 ## License
 
 Released under the [MIT License](../LICENSE).
