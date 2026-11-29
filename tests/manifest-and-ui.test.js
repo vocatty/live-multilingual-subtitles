@@ -178,3 +178,24 @@ test('Popup 不使用會導致視窗關閉的 window.confirm，字幕覆蓋層�
   const stopPropCount = (overlaySrc.match(/stopPropagation\s*\(\s*\)/g) || []).length;
   assert.ok(stopPropCount >= 2, '字幕橫幅與拖曳把手皆須呼叫 e.stopPropagation()');
 });
+
+test('manifest.json 宣告 OpenAI/Anthropic host_permissions 與自訂端點 optional_host_permissions', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  assert.ok(manifest.host_permissions.includes('https://api.openai.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://api.anthropic.com/*'));
+  assert.ok(manifest.optional_host_permissions?.includes('https://*/*'));
+  assert.ok(manifest.optional_host_permissions?.includes('http://localhost/*'));
+});
+
+test('Popup 與字幕覆蓋層支援目標語言選擇、雙語/純翻譯切換與多翻譯供應商設定', () => {
+  const popupHtml = fs.readFileSync(new URL('../popup/popup.html', import.meta.url), 'utf8');
+  assert.ok(popupHtml.includes('id="targetLanguage"'));
+  assert.ok(popupHtml.includes('id="displayMode"'));
+  assert.ok(popupHtml.includes('id="translatorProvider"'));
+  assert.ok(popupHtml.includes('id="translatorApiKey"'));
+  assert.ok(popupHtml.includes('id="translatorModel"'));
+  assert.ok(popupHtml.includes('id="translatorBaseUrl"'));
+
+  const overlaySrc = fs.readFileSync(new URL('../content/subtitle-overlay.js', import.meta.url), 'utf8');
+  assert.ok(overlaySrc.includes('translated_only'));
+});

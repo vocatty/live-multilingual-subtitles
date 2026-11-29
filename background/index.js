@@ -4,7 +4,8 @@ import { createBudgetGuard, isQuotaOrAuthError } from '../shared/budget-guard.js
 import {
   buildTranslationRequest,
   createTranslationQueue,
-  parseInteractionResponse,
+  parseTranslationResponse,
+  resolveTranslatorConfig,
 } from '../shared/translator-core.js';
 import { createLiveTranscribeSession } from './live-session.js';
 
@@ -100,10 +101,18 @@ export function createBackgroundController({
 
   async function callTranslateApi({ text, history }) {
     const snap = budgetGuard.getSnapshot();
-    const req = buildTranslationRequest({ text, history });
+    const cfg = resolveTranslatorConfig(snap.settings);
+    const req = buildTranslationRequest({
+      text,
+      history,
+      provider: cfg.provider,
+      model: cfg.model,
+      baseUrl: cfg.baseUrl,
+      targetLanguageLabel: cfg.targetLanguageLabel,
+    });
     const res = await fetchImpl(req.url, {
       method: 'POST',
-      headers: req.headers(snap.settings.apiKey),
+      headers: req.headers(cfg.apiKey),
       body: JSON.stringify(req.body),
     });
 
@@ -114,11 +123,12 @@ export function createBackgroundController({
       throw err;
     }
     const json = await res.json();
-    return parseInteractionResponse(json);
+    return parseTranslationResponse(cfg.provider, json);
   }
 
   const translationQueue = createTranslationQueue({
     translateFn: callTranslateApi,
+    getTargetLanguageCode: () => resolveTranslatorConfig(budgetGuard.getSnapshot().settings).targetLanguageCode,
     onResult(result) {
       if (activeTabId === null) return;
       if (!result.skipped) {
@@ -145,7 +155,14 @@ export function createBackgroundController({
     const preserveSubtitles = Boolean(options.preserveSubtitles);
     const snap = budgetGuard.getSnapshot();
     if (!snap.settings.apiKey?.trim()) {
-      return { ok: false, error: '請先填入 Gemini API Key' };
+      return { ok: false, error: '請先填入 Gemini API Key（用於即時語音辨識）' };
+    }
+    const transCfg = resolveTranslatorConfig(snap.settings);
+    if ((transCfg.provider === 'openai' || transCfg.provider === 'claude') && !transCfg.apiKey) {
+      return { ok: false, error: `請先填入 ${transCfg.provider.toUpperCase()} 翻譯 API Key` };
+    }
+    if (transCfg.provider === 'openai_compatible' && !transCfg.baseUrl) {
+      return { ok: false, error: '請先填入自訂端點 Base URL（例如 https://api.deepseek.com/v1）' };
     }
     const check = budgetGuard.canProceed();
     if (!check.allowed) {
@@ -206,16 +223,20 @@ export function createBackgroundController({
     sendToTab(tabId, {
       type: MSG.START_SESSION,
       preserveSubtitles,
-      appearance: { fontSize: snap.settings.fontSize, opacity: snap.settings.opacity },
+      appearance: {
+        fontSize: snap.settings.fontSize,
+        opacity: snap.settings.opacity,
+        displayMode: snap.settings.displayMode || 'bilingual',
+      },
     });
     return { ok: true, status: sessionState };
   }
 
   async function testApiKey(apiKey) {
     const trimmed = String(apiKey || '').trim();
-    if (!trimmed) return { ok: false, error: '請先輸入 API Key' };
+    if (!trimmed) return { ok: false, error: '請先輸入 Gemini API Key' };
     try {
-      const req = buildTranslationRequest({ text: 'Hello' });
+      const req = buildTranslationRequest({ text: 'Hello', provider: 'gemini' });
       const res = await fetchImpl(req.url, {
         method: 'POST',
         headers: req.headers(trimmed),
@@ -226,9 +247,47 @@ export function createBackgroundController({
         const info = isQuotaOrAuthError({ status: res.status, message: txt });
         return { ok: false, error: info.reason || `連線失敗（HTTP ${res.status}）` };
       }
-      return { ok: true, message: 'API Key 驗證成功，可正常連線' };
+      return { ok: true, message: 'Gemini 語音金鑰驗證成功，可正常連線' };
     } catch (err) {
       return { ok: false, error: `網路連線失敗：${err?.message || '未知錯誤'}` };
+    }
+  }
+
+  async function testTranslatorConnection(candidateSettings = {}) {
+    const merged = { ...budgetGuard.getSnapshot().settings, ...candidateSettings };
+    const cfg = resolveTranslatorConfig(merged);
+    if (cfg.provider !== 'openai_compatible' && !cfg.apiKey) {
+      return { ok: false, error: '請先填入翻譯模型 API Key' };
+    }
+    if (cfg.provider === 'openai_compatible' && !cfg.baseUrl) {
+      return { ok: false, error: '請先填入自訂端點 Base URL' };
+    }
+    try {
+      const req = buildTranslationRequest({
+        text: 'Hello',
+        provider: cfg.provider,
+        model: cfg.model,
+        baseUrl: cfg.baseUrl,
+        targetLanguageLabel: cfg.targetLanguageLabel,
+      });
+      const res = await fetchImpl(req.url, {
+        method: 'POST',
+        headers: req.headers(cfg.apiKey),
+        body: JSON.stringify(req.body),
+      });
+      if (!res.ok) {
+        const txt = typeof res.text === 'function' ? await res.text() : '';
+        const info = isQuotaOrAuthError({ status: res.status, message: txt });
+        return { ok: false, error: info.reason || `翻譯模型連線失敗（HTTP ${res.status}）` };
+      }
+      const json = await res.json();
+      const parsed = parseTranslationResponse(cfg.provider, json);
+      return {
+        ok: true,
+        message: `翻譯模型驗證成功（${cfg.model} → ${parsed.text || 'OK'}）`,
+      };
+    } catch (err) {
+      return { ok: false, error: `翻譯模型網路連線失敗：${err?.message || '未知錯誤'}` };
     }
   }
 
@@ -347,7 +406,11 @@ export function createBackgroundController({
         if (activeTabId !== null) {
           sendToTab(activeTabId, {
             type: MSG.APPEARANCE_UPDATE,
-            appearance: { fontSize: snap.settings.fontSize, opacity: snap.settings.opacity },
+            appearance: {
+              fontSize: snap.settings.fontSize,
+              opacity: snap.settings.opacity,
+              displayMode: snap.settings.displayMode || 'bilingual',
+            },
           });
         }
         return { ok: true, state: getFullState() };
@@ -369,6 +432,9 @@ export function createBackgroundController({
 
       case MSG.TEST_API_KEY:
         return testApiKey(msg.apiKey);
+
+      case MSG.TEST_TRANSLATOR:
+        return testTranslatorConnection(msg.settings);
 
       default:
         return undefined;

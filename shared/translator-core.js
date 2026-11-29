@@ -1,4 +1,9 @@
-import { ENDPOINTS, MODELS } from './constants.js';
+import {
+  DEFAULT_SETTINGS,
+  ENDPOINTS,
+  TARGET_LANGUAGES,
+  TRANSLATOR_PROVIDERS,
+} from './constants.js';
 
 const KANA_OR_HANGUL = /[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af\u1100-\u11ff]/;
 const SIMPLIFIED_UNIQUE = /[这这个们说视频关注频道欢迎谢谢没会对发为与从来时国产经进动问题听点关开实样机让给还过进运边错难现应电体爱党车书长门间]/;
@@ -17,11 +22,76 @@ export function isLikelyTraditionalChinese(text) {
   return cjkMatches.length / letterMatches.length >= 0.6;
 }
 
-const SYSTEM_INSTRUCTION =
-  '你是即時直播字幕翻譯員。請將使用者的直播語音逐字句翻成自然流暢的台灣繁體中文。' +
-  '僅輸出翻譯後的繁體中文句子本身，不要加上引號、標籤、解釋或前後綴。若原文已經是繁體中文，直接原樣輸出。';
+export function resolveTargetLanguage(settings = {}) {
+  const code = settings.targetLanguage || DEFAULT_SETTINGS.targetLanguage;
+  if (code === 'custom') {
+    const custom = String(settings.customTargetLanguage || '').trim();
+    return {
+      code: 'custom',
+      label: custom || '繁體中文（台灣）',
+    };
+  }
+  const found = TARGET_LANGUAGES.find((item) => item.code === code);
+  return found || TARGET_LANGUAGES[0];
+}
 
-export function buildTranslationRequest({ text, history = [], model = MODELS.TRANSLATE_TEXT }) {
+export function resolveTranslatorConfig(settings = {}) {
+  const merged = { ...DEFAULT_SETTINGS, ...settings };
+  const provider = TRANSLATOR_PROVIDERS[merged.translatorProvider]
+    ? merged.translatorProvider
+    : 'gemini';
+  const meta = TRANSLATOR_PROVIDERS[provider];
+  const explicitKey = String(merged.translatorApiKey || '').trim();
+  const apiKey = provider === 'gemini'
+    ? (explicitKey || String(merged.apiKey || '').trim())
+    : explicitKey;
+  const model = String(merged.translatorModel || '').trim() || meta.defaultModel;
+  const baseUrl = String(merged.translatorBaseUrl || '').trim();
+  const target = resolveTargetLanguage(merged);
+
+  return {
+    provider,
+    apiKey,
+    model,
+    baseUrl,
+    targetLanguageCode: target.code,
+    targetLanguageLabel: target.label,
+  };
+}
+
+export function isAlreadyTargetLanguage(text, targetLangCode = 'zh-Hant', detectedLanguageCode = '') {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return false;
+  const detected = String(detectedLanguageCode || '').trim().toLowerCase();
+  const target = String(targetLangCode || 'zh-Hant').trim().toLowerCase();
+
+  if (target === 'zh-hant') {
+    if (detected && !detected.startsWith('zh') && !detected.startsWith('cmn') && !detected.startsWith('yue')) {
+      return false;
+    }
+    return isLikelyTraditionalChinese(trimmed);
+  }
+
+  if (target === 'custom' || !detected) return false;
+  if (target === 'zh-hans') {
+    return detected.includes('hans') || detected === 'zh-cn';
+  }
+
+  const detectedPrimary = detected.split('-')[0];
+  const targetPrimary = target.split('-')[0];
+  return detectedPrimary === targetPrimary;
+}
+
+function buildSystemInstruction(targetLanguageLabel) {
+  const langLabel = targetLanguageLabel || '繁體中文（台灣）';
+  return (
+    `你是即時直播字幕翻譯員。請將使用者的直播語音逐字句翻成自然流暢的「${langLabel}」。` +
+    '僅輸出翻譯後的目標語言句子本身，不要加上引號、語言標籤、解釋或前後綴。' +
+    `若原文已經是「${langLabel}」，直接原樣輸出。`
+  );
+}
+
+function buildPromptInput(text, history = []) {
   const lines = [];
   const recent = history.slice(-2);
   let contextChars = 0;
@@ -40,20 +110,91 @@ export function buildTranslationRequest({ text, history = [], model = MODELS.TRA
   }
   lines.push('【請翻譯此句】');
   lines.push(String(text || '').trim());
+  return lines.join('\n');
+}
+
+function resolveOpenAiCompatibleUrl(baseUrl) {
+  const cleaned = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!cleaned) return ENDPOINTS.OPENAI_CHAT_URL;
+  if (/\/chat\/completions$/i.test(cleaned)) return cleaned;
+  return `${cleaned}/chat/completions`;
+}
+
+export function buildTranslationRequest({
+  text,
+  history = [],
+  provider = 'gemini',
+  model,
+  baseUrl = '',
+  targetLanguageLabel = '繁體中文（台灣）',
+}) {
+  const meta = TRANSLATOR_PROVIDERS[provider] || TRANSLATOR_PROVIDERS.gemini;
+  const resolvedModel = String(model || '').trim() || meta.defaultModel;
+  const systemInstruction = buildSystemInstruction(targetLanguageLabel);
+  const promptInput = buildPromptInput(text, history);
+
+  if (provider === 'openai' || provider === 'openai_compatible') {
+    const url = provider === 'openai'
+      ? ENDPOINTS.OPENAI_CHAT_URL
+      : resolveOpenAiCompatibleUrl(baseUrl);
+    return {
+      provider,
+      url,
+      headers(apiKey) {
+        const h = { 'Content-Type': 'application/json' };
+        if (String(apiKey || '').trim()) {
+          h.Authorization = `Bearer ${String(apiKey).trim()}`;
+        }
+        return h;
+      },
+      body: {
+        model: resolvedModel,
+        temperature: 0.2,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: promptInput },
+        ],
+      },
+    };
+  }
+
+  if (provider === 'claude') {
+    return {
+      provider: 'claude',
+      url: ENDPOINTS.ANTHROPIC_MESSAGES_URL,
+      headers(apiKey) {
+        return {
+          'Content-Type': 'application/json',
+          'x-api-key': String(apiKey || '').trim(),
+          'anthropic-version': ENDPOINTS.ANTHROPIC_VERSION,
+          'anthropic-dangerous-direct-browser-access': 'true',
+        };
+      },
+      body: {
+        model: resolvedModel,
+        max_tokens: 512,
+        system: systemInstruction,
+        messages: [
+          { role: 'user', content: promptInput },
+        ],
+      },
+    };
+  }
 
   return {
+    provider: 'gemini',
     url: ENDPOINTS.INTERACTIONS_URL,
     headers(apiKey) {
       return {
         'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
+        'x-goog-api-key': String(apiKey || '').trim(),
         'Api-Revision': ENDPOINTS.API_REVISION,
       };
     },
     body: {
-      model,
-      system_instruction: SYSTEM_INSTRUCTION,
-      input: lines.join('\n'),
+      model: resolvedModel,
+      system_instruction: systemInstruction,
+      input: promptInput,
       generation_config: {
         thinking_level: 'minimal',
       },
@@ -94,8 +235,49 @@ export function parseInteractionResponse(json) {
   };
 }
 
+export function parseTranslationResponse(provider, json) {
+  if (provider === 'openai' || provider === 'openai_compatible') {
+    const content = json?.choices?.[0]?.message?.content;
+    const text = typeof content === 'string'
+      ? content.trim()
+      : Array.isArray(content)
+        ? content.filter((p) => typeof p?.text === 'string').map((p) => p.text).join('').trim()
+        : '';
+    const u = json?.usage || {};
+    return {
+      text,
+      usage: {
+        inputTokens: Number(u.prompt_tokens ?? u.input_tokens ?? 0) || 0,
+        outputTokens: Number(u.completion_tokens ?? u.output_tokens ?? 0) || 0,
+        thoughtTokens: Number(u.completion_tokens_details?.reasoning_tokens ?? 0) || 0,
+      },
+    };
+  }
+
+  if (provider === 'claude') {
+    const blocks = Array.isArray(json?.content) ? json.content : [];
+    const text = blocks
+      .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('')
+      .trim();
+    const u = json?.usage || {};
+    return {
+      text,
+      usage: {
+        inputTokens: Number(u.input_tokens ?? 0) || 0,
+        outputTokens: Number(u.output_tokens ?? 0) || 0,
+        thoughtTokens: 0,
+      },
+    };
+  }
+
+  return parseInteractionResponse(json);
+}
+
 export function createTranslationQueue({
   translateFn,
+  getTargetLanguageCode = () => 'zh-Hant',
   onResult,
   onError,
   maxConcurrent = 2,
@@ -164,14 +346,15 @@ export function createTranslationQueue({
       const cleaned = String(text || '').trim();
       if (!cleaned) return;
 
-      if (isLikelyTraditionalChinese(cleaned)) {
+      const targetCode = getTargetLanguageCode();
+      if (isAlreadyTargetLanguage(cleaned, targetCode, languageCode)) {
         history.push({ source: cleaned, target: cleaned });
         if (history.length > maxHistory) history.shift();
         onResult?.({
           id,
           sourceText: cleaned,
           translatedText: cleaned,
-          languageCode: languageCode || 'zh-Hant',
+          languageCode: languageCode || targetCode,
           usage: { inputTokens: 0, outputTokens: 0, thoughtTokens: 0 },
           skipped: true,
         });

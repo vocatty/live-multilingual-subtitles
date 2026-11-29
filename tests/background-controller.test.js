@@ -223,3 +223,65 @@ test('背景逾 30 秒暫停且 Service Worker 重啟後，分頁切回送 CLIEN
   assert.ok(startMsg, '應通知分頁恢復擷取');
   assert.equal(startMsg.preserveSubtitles, true, '切回恢復時不應清空既有的雙語字幕');
 });
+
+test('Background 使用非 Gemini 翻譯供應商 (Claude / OpenAI) 並遵守指定目標語言與 displayMode', async () => {
+  const env = createMockEnv();
+  await env.storage.local.set({
+    [STORAGE_KEYS.SETTINGS]: {
+      apiKey: 'GEMINI_STT_KEY',
+      translatorProvider: 'claude',
+      translatorApiKey: 'CLAUDE_KEY_123',
+      translatorModel: 'claude-haiku-4-5',
+      targetLanguage: 'en',
+      displayMode: 'translated_only',
+      mode: 'free',
+      dailyMaxMinutes: 60,
+      dailyMaxRequests: 800,
+    },
+  });
+
+  let capturedUrl = '';
+  let capturedHeaders = null;
+  let capturedBody = null;
+
+  const ctrl = createBackgroundController({
+    storage: env.storage,
+    runtime: env.runtime,
+    WebSocketImpl: env.FakeWebSocket,
+    fetchImpl: async (url, opts) => {
+      capturedUrl = url;
+      capturedHeaders = opts.headers;
+      capturedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          content: [{ type: 'text', text: 'Good evening everyone!' }],
+          usage: { input_tokens: 20, output_tokens: 6 },
+        }),
+      };
+    },
+    nowFn: () => new Date('2026-11-29T12:00:00'),
+  });
+  await ctrl.ready;
+
+  const port = env.createFakePort(303);
+  const startRes = await env.runtime.sendPopupMessage({ type: MSG.START_SESSION, tabId: 303 });
+  assert.equal(startRes.ok, true);
+  assert.equal(port.posted.find((m) => m.type === MSG.START_SESSION)?.appearance?.displayMode, 'translated_only');
+
+  env.wsInstances[0].open();
+  env.wsInstances[0].receive({ setupComplete: {} });
+  env.wsInstances[0].receive({
+    serverContent: { inputTranscription: { text: 'こんばんは皆さん', languageCode: 'ja-JP' } },
+  });
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(capturedUrl, 'https://api.anthropic.com/v1/messages');
+  assert.equal(capturedHeaders['x-api-key'], 'CLAUDE_KEY_123');
+  assert.ok(capturedBody.system.includes('英文'));
+
+  const translatedMsg = port.posted.find((m) => m.type === MSG.SUBTITLE_TRANSLATED);
+  assert.equal(translatedMsg?.translatedText, 'Good evening everyone!');
+  ctrl.stopActiveSession();
+});

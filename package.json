@@ -1,7 +1,7 @@
 {
   "name": "live-bilingual-subtitles",
-  "version": "1.0.0",
-  "description": "YouTube 直播自動偵測語言並即時翻譯為繁體中文雙語字幕的開源 Firefox & Chrome 擴充套件",
+  "version": "1.1.0",
+  "description": "YouTube 直播自動偵測語言並即時翻譯成指定語言（支援雙語／純翻譯切換與多款主流 AI 模型）的開源 Firefox & Chrome 擴充套件",
   "type": "module",
   "license": "MIT",
   "scripts": {

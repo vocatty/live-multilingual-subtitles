@@ -4,24 +4,26 @@
 
 ## 繁體中文
 
-本擴充套件（「直播即時雙語字幕（繁體中文）」）為開源、無開發者伺服器之純瀏覽器擴充功能。我們重視您的隱私，說明如下：
+本擴充套件（「直播即時多語翻譯字幕」）為開源、無開發者伺服器之純瀏覽器擴充功能。我們重視您的隱私，說明如下：
 
 1. **零開發者資料收集**：本擴充套件不架設任何開發者伺服器，不收集、不儲存、亦不出售任何個人識別資訊、瀏覽紀錄、Cookie 或分析遙測資料。
 2. **頁面音訊與字幕資料流向（`websiteContent`）**：
-   - 僅在您**主動點擊「開始翻譯目前直播」**後，擴充套件才會擷取當前作用中 YouTube 分頁的影片音訊（16kHz PCM），並透過您自行輸入的 Google Gemini API Key 直接傳送至 Google Gemini API（`generativelanguage.googleapis.com`）進行語音轉文字與繁體中文翻譯。
+   - 僅在您**主動點擊「開始翻譯目前直播」**後，擴充套件才會擷取當前作用中 YouTube 分頁的影片音訊（16kHz PCM），並透過您自行輸入的 Google Gemini API Key 直接傳送至 Google Gemini API（`generativelanguage.googleapis.com`）進行即時語音轉文字。
+   - 轉錄完成的字幕文本會傳送至**您自行選定的文字翻譯模型供應商**進行翻譯：Google Gemini（`generativelanguage.googleapis.com`）、OpenAI / ChatGPT（`api.openai.com`）、Anthropic / Claude（`api.anthropic.com`），或您於設定中手動填寫並額外授權連線權限的自訂 OpenAI 相容端點（如 DeepSeek、Groq、OpenRouter 或本機 Ollama）。
    - 停止翻譯、暫停播放、靜音、切換至其他分頁超過 30 秒、切換影片或關閉分頁時，擴充套件會立即停止傳送音訊。
-3. **本機儲存資料**：您的 Gemini API Key、字幕外觀偏好、額度上限設定與每日估算用量，皆僅儲存在您瀏覽器本機的 `storage.local` 中，絕不外傳至第三方（除上述 Google Gemini API 驗證與呼叫外）。
-4. **第三方服務條款**：音訊與轉錄文本傳送至 Google Gemini API 後，受 Google Gemini API 服務條款與隱私政策規範。
+3. **本機儲存資料**：您的 API Keys、目標語言與翻譯模型偏好、字幕外觀、額度上限設定與每日估算用量，皆僅儲存在您瀏覽器本機的 `storage.local` 中，絕不外傳至開發者或任何未經您選擇的第三方。
+4. **第三方服務條款**：音訊與轉錄文本傳送至您所選 AI 供應商後，受該供應商之 API 服務條款與隱私權政策規範。
 
 ---
 
 ## English
 
-**Live Bilingual Subtitles (Traditional Chinese)** is an open-source, serverless browser extension.
+**Live Multilingual Subtitles** is an open-source, serverless browser extension.
 
 1. **No Developer Data Collection**: This extension does not operate any developer-controlled backend server and does not collect, track, store, or sell personally identifiable information, browsing history, cookies, or analytics telemetry.
 2. **Website Content Processing (`websiteContent`)**:
-   - Only when the user **explicitly clicks "Start Translation"** on a YouTube tab does the extension capture the playing `<video>` audio stream (16kHz PCM) and transmit it directly to the Google Gemini API (`generativelanguage.googleapis.com`) using the user's own Gemini API key for real-time speech transcription and Traditional Chinese translation.
+   - Only when the user **explicitly clicks "Start Translation"** on a YouTube tab does the extension capture the playing `<video>` audio stream (16kHz PCM) and transmit it directly to the Google Gemini API (`generativelanguage.googleapis.com`) using the user's own API key for real-time speech transcription.
+   - Transcribed text segments are then sent directly to the **translation LLM provider chosen by the user**: Google Gemini (`generativelanguage.googleapis.com`), OpenAI (`api.openai.com`), Anthropic Claude (`api.anthropic.com`), or a user-configured OpenAI-compatible endpoint (such as DeepSeek, Groq, OpenRouter, or local Ollama) after explicit runtime host permission approval.
    - Transmission stops immediately when the user stops translation, pauses/mutes the video, switches tabs, navigates to another video, or closes the tab.
-3. **Local Storage Only**: Your Gemini API key, display preferences, daily budget caps, and local daily usage counters are stored exclusively in your browser's local extension storage (`storage.local`).
-4. **Third-Party Terms**: Data sent to Google Gemini API is governed by Google's Gemini API Terms of Service and Privacy Policy.
+3. **Local Storage Only**: Your API keys, provider/language settings, subtitle appearance preferences, daily budget caps, and local usage counters are stored exclusively in your browser's local extension storage (`storage.local`).
+4. **Third-Party Terms**: Data sent to your chosen AI API provider(s) is governed by their respective API Terms of Service and Privacy Policies.

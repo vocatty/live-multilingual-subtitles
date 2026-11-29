@@ -1,5 +1,5 @@
 import { extApi } from '../shared/browser-api.js';
-import { DEFAULT_SETTINGS, MSG } from '../shared/constants.js';
+import { DEFAULT_SETTINGS, MSG, TRANSLATOR_PROVIDERS } from '../shared/constants.js';
 
 const el = {
   statusBadge: document.getElementById('statusBadge'),
@@ -10,17 +10,28 @@ const el = {
   costEstimate: document.getElementById('costEstimate'),
   resetUsageBtn: document.getElementById('resetUsageBtn'),
   unlockBtn: document.getElementById('unlockBtn'),
+  targetLanguage: document.getElementById('targetLanguage'),
+  customLanguageField: document.getElementById('customLanguageField'),
+  customTargetLanguage: document.getElementById('customTargetLanguage'),
+  displayMode: document.getElementById('displayMode'),
+  fontSize: document.getElementById('fontSize'),
+  opacity: document.getElementById('opacity'),
+  opacityValue: document.getElementById('opacityValue'),
+  apiKey: document.getElementById('apiKey'),
+  testKeyBtn: document.getElementById('testKeyBtn'),
+  translatorProvider: document.getElementById('translatorProvider'),
+  translatorBaseUrlField: document.getElementById('translatorBaseUrlField'),
+  translatorBaseUrl: document.getElementById('translatorBaseUrl'),
+  translatorKeyLabel: document.getElementById('translatorKeyLabel'),
+  translatorApiKey: document.getElementById('translatorApiKey'),
+  testTranslatorBtn: document.getElementById('testTranslatorBtn'),
+  translatorModel: document.getElementById('translatorModel'),
   modeRadios: document.querySelectorAll('input[name="budgetMode"]'),
   freeModeFields: document.getElementById('freeModeFields'),
   budgetModeFields: document.getElementById('budgetModeFields'),
   dailyMaxMinutes: document.getElementById('dailyMaxMinutes'),
   dailyMaxRequests: document.getElementById('dailyMaxRequests'),
   dailyMaxUsd: document.getElementById('dailyMaxUsd'),
-  fontSize: document.getElementById('fontSize'),
-  opacity: document.getElementById('opacity'),
-  opacityValue: document.getElementById('opacityValue'),
-  apiKey: document.getElementById('apiKey'),
-  testKeyBtn: document.getElementById('testKeyBtn'),
   saveBtn: document.getElementById('saveBtn'),
 };
 
@@ -47,6 +58,58 @@ function syncModeVisibility(mode) {
   el.budgetModeFields.hidden = mode !== 'budget';
 }
 
+function syncLanguageVisibility(langCode) {
+  el.customLanguageField.hidden = langCode !== 'custom';
+}
+
+function syncProviderUI(provider) {
+  const meta = TRANSLATOR_PROVIDERS[provider] || TRANSLATOR_PROVIDERS.gemini;
+  el.translatorBaseUrlField.hidden = provider !== 'openai_compatible';
+  el.translatorModel.placeholder = `預設：${meta.defaultModel}（可自填模型名）`;
+
+  if (provider === 'gemini') {
+    el.translatorKeyLabel.textContent = '翻譯 API Key（留空即共用上方 Gemini Key）';
+    el.translatorApiKey.placeholder = '留空則共用上方 Gemini Key';
+  } else if (provider === 'openai') {
+    el.translatorKeyLabel.textContent = 'OpenAI (ChatGPT) API Key';
+    el.translatorApiKey.placeholder = 'sk-...';
+  } else if (provider === 'claude') {
+    el.translatorKeyLabel.textContent = 'Anthropic (Claude) API Key';
+    el.translatorApiKey.placeholder = 'sk-ant-...';
+  } else {
+    el.translatorKeyLabel.textContent = '自訂端點 API Key（本機 Ollama 可留空）';
+    el.translatorApiKey.placeholder = '輸入端點 API Key（免金鑰服務可留空）';
+  }
+}
+
+async function ensureCustomOriginPermission(settings) {
+  if (settings.translatorProvider !== 'openai_compatible') return true;
+  const raw = String(settings.translatorBaseUrl || '').trim();
+  if (!raw) return true;
+  let originPattern;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
+      showFeedback('自訂端點僅支援 HTTPS 或本機 localhost / 127.0.0.1', 'error');
+      return false;
+    }
+    originPattern = `${parsed.origin}/*`;
+  } catch {
+    showFeedback('自訂端點 Base URL 格式不正確', 'error');
+    return false;
+  }
+
+  if (!extApi?.permissions?.contains || !extApi?.permissions?.request) return true;
+  const already = await extApi.permissions.contains({ origins: [originPattern] });
+  if (already) return true;
+  const granted = await extApi.permissions.request({ origins: [originPattern] });
+  if (!granted) {
+    showFeedback(`需要授予連線權限（${originPattern}）才能呼叫自訂翻譯端點`, 'error');
+    return false;
+  }
+  return true;
+}
+
 function renderState(state) {
   currentState = state;
   const settings = { ...DEFAULT_SETTINGS, ...(state.settings || {}) };
@@ -57,7 +120,6 @@ function renderState(state) {
   const reqs = usage.translateRequests || 0;
   const cost = (Number(state.estimatedCostUsd) || 0).toFixed(3);
 
-  // 狀態徽章
   el.statusBadge.className = 'badge';
   const isRunningHere = Boolean(
     currentTab && state.activeTabId === currentTab.id &&
@@ -78,7 +140,6 @@ function renderState(state) {
     el.statusBadge.classList.add('badge-idle');
   }
 
-  // 主控按鈕
   const isYouTubeTab = Boolean(currentTab?.url?.startsWith('https://www.youtube.com/'));
   if (isRunningHere) {
     el.toggleBtn.textContent = '■ 停止翻譯';
@@ -90,7 +151,6 @@ function renderState(state) {
     el.toggleBtn.disabled = !isYouTubeTab;
   }
 
-  // 用量進度條
   if (settings.mode === 'budget') {
     el.usageSummary.textContent = `$${cost} / $${Number(settings.dailyMaxUsd).toFixed(2)} USD (${pct}%)`;
   } else {
@@ -104,7 +164,21 @@ function renderState(state) {
   el.costEstimate.textContent = `估算費用：約 $${cost} USD（僅供參考）`;
   el.unlockBtn.hidden = !usage.quotaExhausted;
 
-  // 同步表單欄位
+  el.targetLanguage.value = settings.targetLanguage || 'zh-Hant';
+  el.customTargetLanguage.value = settings.customTargetLanguage || '';
+  syncLanguageVisibility(el.targetLanguage.value);
+  el.displayMode.value = settings.displayMode || 'bilingual';
+  el.fontSize.value = settings.fontSize || 'medium';
+  el.opacity.value = settings.opacity;
+  el.opacityValue.textContent = `${Math.round(Number(settings.opacity) * 100)}%`;
+
+  el.apiKey.value = settings.apiKey || '';
+  el.translatorProvider.value = settings.translatorProvider || 'gemini';
+  el.translatorApiKey.value = settings.translatorApiKey || '';
+  el.translatorModel.value = settings.translatorModel || '';
+  el.translatorBaseUrl.value = settings.translatorBaseUrl || '';
+  syncProviderUI(el.translatorProvider.value);
+
   for (const r of el.modeRadios) {
     r.checked = r.value === settings.mode;
   }
@@ -112,15 +186,18 @@ function renderState(state) {
   el.dailyMaxMinutes.value = settings.dailyMaxMinutes;
   el.dailyMaxRequests.value = settings.dailyMaxRequests;
   el.dailyMaxUsd.value = settings.dailyMaxUsd;
-  el.fontSize.value = settings.fontSize;
-  el.opacity.value = settings.opacity;
-  el.opacityValue.textContent = `${Math.round(Number(settings.opacity) * 100)}%`;
-  el.apiKey.value = settings.apiKey || '';
 }
 
 function collectSettingsFromForm() {
   return {
     apiKey: el.apiKey.value.trim(),
+    translatorProvider: el.translatorProvider.value || 'gemini',
+    translatorApiKey: el.translatorApiKey.value.trim(),
+    translatorModel: el.translatorModel.value.trim(),
+    translatorBaseUrl: el.translatorBaseUrl.value.trim(),
+    targetLanguage: el.targetLanguage.value || 'zh-Hant',
+    customTargetLanguage: el.customTargetLanguage.value.trim(),
+    displayMode: el.displayMode.value || 'bilingual',
     mode: getSelectedMode(),
     dailyMaxMinutes: Math.max(1, Number(el.dailyMaxMinutes.value) || DEFAULT_SETTINGS.dailyMaxMinutes),
     dailyMaxRequests: Math.max(1, Number(el.dailyMaxRequests.value) || DEFAULT_SETTINGS.dailyMaxRequests),
@@ -141,16 +218,20 @@ for (const r of el.modeRadios) {
   r.addEventListener('change', () => syncModeVisibility(getSelectedMode()));
 }
 
+el.targetLanguage.addEventListener('change', () => syncLanguageVisibility(el.targetLanguage.value));
+el.translatorProvider.addEventListener('change', () => syncProviderUI(el.translatorProvider.value));
+
 el.opacity.addEventListener('input', () => {
   el.opacityValue.textContent = `${Math.round(Number(el.opacity.value) * 100)}%`;
 });
 
 el.saveBtn.addEventListener('click', async () => {
   const settings = collectSettingsFromForm();
+  if (!(await ensureCustomOriginPermission(settings))) return;
   const res = await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings });
   if (res?.ok) {
     renderState(res.state);
-    showFeedback('設定已儲存', 'ok');
+    showFeedback('全部設定已儲存（外觀與字幕模式已即時套用）', 'ok');
   } else {
     showFeedback(res?.error || '儲存失敗', 'error');
   }
@@ -158,12 +239,24 @@ el.saveBtn.addEventListener('click', async () => {
 
 el.testKeyBtn.addEventListener('click', async () => {
   const key = el.apiKey.value.trim();
-  showFeedback('正在測試連線…');
+  showFeedback('正在測試 Gemini 語音金鑰連線…');
   const res = await extApi.runtime.sendMessage({ type: MSG.TEST_API_KEY, apiKey: key });
   if (res?.ok) {
     showFeedback(res.message || '連線測試成功', 'ok');
   } else {
     showFeedback(res?.error || '連線測試失敗', 'error');
+  }
+});
+
+el.testTranslatorBtn.addEventListener('click', async () => {
+  const settings = collectSettingsFromForm();
+  if (!(await ensureCustomOriginPermission(settings))) return;
+  showFeedback('正在測試翻譯模型連線…');
+  const res = await extApi.runtime.sendMessage({ type: MSG.TEST_TRANSLATOR, settings });
+  if (res?.ok) {
+    showFeedback(res.message || '翻譯模型測試成功', 'ok');
+  } else {
+    showFeedback(res?.error || '翻譯模型測試失敗', 'error');
   }
 });
 
@@ -181,8 +274,10 @@ el.toggleBtn.addEventListener('click', async () => {
     return;
   }
 
-  // 啟動前自動保存表單設定，並確保目標分頁已重新連上 Port（Chrome SW 休眠後必備）
-  await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings: collectSettingsFromForm() });
+  const settings = collectSettingsFromForm();
+  if (!(await ensureCustomOriginPermission(settings))) return;
+
+  await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings });
   try {
     await extApi.tabs.sendMessage(currentTab.id, { type: MSG.PORT_NAME });
   } catch {

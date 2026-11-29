@@ -125,3 +125,78 @@ test('翻譯佇列 clear() 後舊在途請求結算須繼續 pump()，不得卡�
   await new Promise((r) => setTimeout(r, 15));
   assert.deepEqual(results.map((r) => r.id), [101]);
 });
+
+test('多供應商翻譯器：支援 Gemini / OpenAI / Claude / OpenAI 相容端點請求組裝與回應解析', async () => {
+  const {
+    buildTranslationRequest,
+    parseTranslationResponse,
+    resolveTranslatorConfig,
+    isAlreadyTargetLanguage,
+  } = await import('../shared/translator-core.js');
+
+  // 1. 動態目標語言設定與 Gemini 共用主 Key
+  const geminiCfg = resolveTranslatorConfig({
+    apiKey: 'MAIN_GEMINI_KEY',
+    translatorProvider: 'gemini',
+    translatorApiKey: '',
+    targetLanguage: 'ja',
+  });
+  assert.equal(geminiCfg.apiKey, 'MAIN_GEMINI_KEY');
+  assert.equal(geminiCfg.model, 'gemini-3.5-flash-lite');
+  assert.equal(geminiCfg.targetLanguageCode, 'ja');
+
+  // 2. OpenAI (ChatGPT)
+  const openaiReq = buildTranslationRequest({
+    text: 'こんにちは',
+    provider: 'openai',
+    model: 'gpt-4o-mini',
+    targetLanguageLabel: '英文 (English)',
+  });
+  assert.equal(openaiReq.url, 'https://api.openai.com/v1/chat/completions');
+  assert.equal(openaiReq.headers('SK_OPENAI').Authorization, 'Bearer SK_OPENAI');
+  assert.equal(openaiReq.body.model, 'gpt-4o-mini');
+  assert.ok(openaiReq.body.messages[0].content.includes('英文 (English)'));
+  const openaiParsed = parseTranslationResponse('openai', {
+    choices: [{ message: { content: 'Hello' } }],
+    usage: { prompt_tokens: 30, completion_tokens: 4 },
+  });
+  assert.equal(openaiParsed.text, 'Hello');
+  assert.deepEqual(openaiParsed.usage, { inputTokens: 30, outputTokens: 4, thoughtTokens: 0 });
+
+  // 3. Claude (Anthropic)
+  const claudeReq = buildTranslationRequest({
+    text: 'Good morning',
+    provider: 'claude',
+    model: 'claude-haiku-4-5',
+    targetLanguageLabel: '日文 (日本語)',
+  });
+  assert.equal(claudeReq.url, 'https://api.anthropic.com/v1/messages');
+  const claudeHeaders = claudeReq.headers('SK_CLAUDE');
+  assert.equal(claudeHeaders['x-api-key'], 'SK_CLAUDE');
+  assert.equal(claudeHeaders['anthropic-version'], '2023-06-01');
+  assert.equal(claudeHeaders['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(claudeReq.body.model, 'claude-haiku-4-5');
+  const claudeParsed = parseTranslationResponse('claude', {
+    content: [{ type: 'text', text: 'おはようございます' }],
+    usage: { input_tokens: 25, output_tokens: 9 },
+  });
+  assert.equal(claudeParsed.text, 'おはようございます');
+  assert.deepEqual(claudeParsed.usage, { inputTokens: 25, outputTokens: 9, thoughtTokens: 0 });
+
+  // 4. OpenAI-Compatible 自訂端點（支援自動補 /chat/completions 與免 Key 本機 Ollama）
+  const customReq = buildTranslationRequest({
+    text: 'Testing custom endpoint',
+    provider: 'openai_compatible',
+    model: 'deepseek-chat',
+    baseUrl: 'https://api.deepseek.com/v1/',
+    targetLanguageLabel: '繁體中文（台灣）',
+  });
+  assert.equal(customReq.url, 'https://api.deepseek.com/v1/chat/completions');
+  assert.equal(customReq.headers('').Authorization, undefined);
+
+  // 5. 目標語言相同跳過判斷（包含語言代碼檢查）
+  assert.equal(isAlreadyTargetLanguage('Hello world', 'en', 'en-US'), true);
+  assert.equal(isAlreadyTargetLanguage('了解', 'zh-Hant', 'ja-JP'), false);
+  assert.equal(isAlreadyTargetLanguage('大家好今天天氣真好', 'zh-Hant', ''), true);
+  assert.equal(isAlreadyTargetLanguage('大家好今天天氣真好', 'en', 'zh-TW'), false);
+});

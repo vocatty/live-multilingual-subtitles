@@ -5,7 +5,9 @@
 }
 
 body {
-  width: 340px;
+  width: 360px;
+  max-height: 590px;
+  overflow-y: auto;
   background: #0f172a;
   color: #e2e8f0;
   font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
@@ -187,6 +189,8 @@ body {
 }
 
 .field input[type="number"],
+.field input[type="text"],
+.field input[type="url"],
 .field select,
 .api-row input {
   width: 100%;

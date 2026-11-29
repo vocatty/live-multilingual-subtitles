@@ -1,79 +1,63 @@
-# 直播即時雙語字幕（繁體中文）— Firefox & Chrome 開源擴充套件
+# 直播即時多語翻譯字幕 — Firefox & Chrome 開源擴充套件
 
-一款純原生 JavaScript（零外部套件、零本機後端）的 **Firefox + Chrome 雙平台 Manifest V3** 瀏覽器擴充套件：在觀看外語 YouTube 直播或影片時，**自動偵測說話語言**並即時翻譯為台灣繁體中文，直接在影片播放器內疊加雙語字幕（全螢幕自動跟隨），且內建**三道額度熔斷防線**避免產生額外費用。
+一款純原生 JavaScript（零外部套件、零本機後端）的 **Firefox + Chrome 雙平台 Manifest V3** 瀏覽器擴充套件：在觀看外語 YouTube 直播或影片時，**自動偵測說話語言**並即時翻譯成**任意指定目標語言**，支援**雙語字幕／純翻譯字幕切換**、**多款主流 AI 翻譯模型（Gemini / ChatGPT / Claude / DeepSeek / Groq / OpenRouter / Ollama）**，並內建**三道額度熔斷防線**避免產生額外費用。
 
 ## 核心特色
 
 - **跨瀏覽器一份程式碼**：同時支援 **Firefox（140+）** 與 **Chrome（MV3）**，免裝虛擬音效卡或本機 Python 後端。
-- **不依賴 YouTube 內建 CC**：直接從頁面 `<video>` 以 Web Audio API 分流音訊（並保持原本喇叭正常發聲），就算直播沒開字幕也能即時翻譯。
-- **自動多語偵測 + 雙語疊加字幕**：由 `gemini-3.5-transcribe-live` 自動偵測 80+ 種語言（支援多語混講），再由 `gemini-3.5-flash-lite` 譯為自然台灣繁體中文。
-- **三道額度熔斷保護（避免意外帳單）**：
-  1. **API 配額即時硬熔斷**：偵測到 HTTP `429`、`RESOURCE_EXHAUSTED`、WebSocket `1008` 等配額錯誤，立即斷線停機且**零重試**。
-  2. **本地每日硬上限**：預設「免費安全模式」（每日上限 60 分鐘 / 800 次翻譯，跨日自動歸零）；亦可切換「自訂預算模式」（自訂每日估算美元上限），兩者互斥，達 80% 提示、達 100% 立即停機。
-  3. **省額度連動**：客戶端靜音偵測（靜音 2 秒暫停送音）、影片暫停／靜音／切背景分頁自動暫停、換影片自動停止、全域單例獨佔（避免多分頁同時雙倍消耗）。
-
----
-
-## 第一步：取得「免費不扣款」的 Gemini API Key
-
-1. 前往 [Google AI Studio](https://aistudio.google.com/) 登入 Google 帳號。
-2. 點選 **Get API Key → Create API key**，建立一個**未綁定 Google Cloud 信用卡計費（Free Tier）**的專案金鑰。
-3. 如此即使達到免費額度上限，Google 端會直接回傳 `429` 並由本插件立即停機，從根源確保**零額外費用**。
+- **不依賴 YouTube 內建 CC**：直接從頁面 `<video>` 以 Web Audio API 分流音訊（保持原聲正常播放），沒開自動字幕的直播也能即時翻譯。
+- **可指定目標翻譯語言**：內建繁體中文（台灣）、簡體中文、英文、日文、韓文、西班牙文、法文、德文、泰文、越南文，並支援自訂任何其他語言名稱；原文已屬目標語言時自動跳過省額度。
+- **雙語／純翻譯字幕即時切換**：可選擇顯示「原文＋譯文」雙語字幕，或切換為「僅顯示翻譯字幕」極簡模式；全螢幕自動跟隨、頂部拖曳把手可上下調整高度。
+- **多供應商翻譯引擎**：
+  - **語音辨識（聽直播）**：使用 `gemini-3.5-transcribe-live`（支援 80+ 語言自動偵測，支援 Google AI Studio 免費額度）。
+  - **文字翻譯（自由選用）**：
+    - **Google Gemini**（預設 `gemini-3.5-flash-lite`，可直接共用同一把 Gemini Key）
+    - **OpenAI / ChatGPT**（預設 `gpt-4o-mini`，可自填 `gpt-4.1-mini` 等）
+    - **Anthropic / Claude**（預設 `claude-haiku-4-5`，可自填 `claude-sonnet-4-5` 等）
+    - **OpenAI 相容自訂端點**（自填 Base URL + Model + Key，一次涵蓋 DeepSeek、Groq、OpenRouter、xAI 或本機 Ollama，採按需動態授權不申請 `<all_urls>`）。
+- **三道額度熔斷保護**：
+  1. **API 配額即時硬熔斷**：任何供應商回傳 HTTP `429`、`402`、`RESOURCE_EXHAUSTED`、`insufficient_quota`、餘額不足或 WebSocket `1008`，立即斷線停機且**零重試**。
+  2. **本地每日硬上限**：預設「免費安全模式」（每日 60 分鐘 / 800 次翻譯）；亦可切換「自訂預算模式」（依所選供應商參考費率設定每日美元上限），跨日自動歸零。
+  3. **省額度連動**：靜音 2 秒暫停送音、影片暫停／靜音／切背景分頁自動暫停、換影片自動停止、全域單例獨佔。
 
 ---
 
 ## 本機安裝試用
 
 ### 在 Firefox 試用
-1. 開啟網址 `about:debugging#/runtime/this-firefox`。
-2. 點選 **載入暫時附加元件…（Load Temporary Add-on…）**。
-3. 選擇本專案根目錄下的 `manifest.json`。
-4. 開啟任意 YouTube 直播頁面，點工具列圖示填入 API Key → 按「測試」→ 按「開始翻譯目前直播」。
+1. 前往 `about:debugging#/runtime/this-firefox`。
+2. 點選 **載入暫時附加元件…**，選取根目錄下的 `manifest.json`。
+3. 開啟 YouTube 直播頁面，點工具列圖示填入 Gemini 語音 Key（並可選擇翻譯目標語言、雙語／純翻譯模式及翻譯模型）→ 按「測試」→ 按「▶ 開始翻譯目前直播」。
 
 ### 在 Chrome / Edge 試用
-1. 先執行打包產生 Chrome 專用解壓目錄（需 Node.js 20+）：
+1. 執行打包產生 Chrome 專用解壓目錄（需 Node.js 20+）：
    ```bash
    npm run package
    ```
-2. 開啟 `chrome://extensions/`，打開右上角 **開發人員模式**。
-3. 點選 **載入未封裝項目（Load unpacked）**，選擇產生的 `dist/chrome` 資料夾即可。
+2. 前往 `chrome://extensions/` → 開啟 **開發人員模式** → 點 **載入未封裝項目**，選擇 `dist/chrome`。
 
 ---
 
 ## 測試與雙商店打包
 
 ```bash
-# 執行全套單元測試與雙商店合規靜態掃描（零外部 npm 依賴）
 npm test
-
-# 同時產出 Firefox AMO 與 Chrome Web Store 上架用 .zip
 npm run package
 ```
 
-執行 `npm run package` 後會在 `dist/` 產生：
-- `dist/live-bilingual-subtitles-firefox-v1.0.0.zip`（直接上傳 Firefox AMO）
-- `dist/live-bilingual-subtitles-chrome-v1.0.0.zip`（直接上傳 Chrome Web Store）
-- `dist/chrome/`（Chrome 本地載入測試用解壓目錄）
+執行 `npm run package` 後會在 `dist/` 產出：
+- `dist/live-bilingual-subtitles-firefox-v1.1.0.zip`（上傳 Firefox AMO）
+- `dist/live-bilingual-subtitles-chrome-v1.1.0.zip`（上傳 Chrome Web Store）
+- `dist/chrome/`（Chrome 本地試用目錄）
 
 ---
 
-## 上架至 Firefox Add-ons (AMO) 與 Chrome Web Store 清單
+## 上架至 Firefox AMO 與 Chrome Web Store 注意事項
 
-> 發佈前建議先將 `manifest.json` 中的 `homepage_url` 與 `browser_specific_settings.gecko.id` 改成你自己的 GitHub 倉庫與專屬 ID。
+> 發佈前請先將 `manifest.json` 的 `homepage_url` 與 `browser_specific_settings.gecko.id` 替換為你自己的 GitHub 倉庫與專屬 ID。
 
-### Firefox Add-ons (addons.mozilla.org)
-1. 登入 [AMO Developer Hub](https://addons.mozilla.org/developers/)，選擇「提交新的附加元件」。
-2. 上傳 `dist/live-bilingual-subtitles-firefox-v1.0.0.zip`（本專案為未混淆之純原生 JS，無需另附原始碼壓縮包）。
-3. `manifest.json` 已內建 2025/11 起強制要求的 `data_collection_permissions: { "required": ["websiteContent"] }` 與 `strict_min_version: "140.0"`。
-4. 隱私權政策欄位直接貼上本專案 [PRIVACY.md](./PRIVACY.md) 內容即可。
-
-### Chrome Web Store
-1. 登入 [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)。
-2. 上傳 `dist/live-bilingual-subtitles-chrome-v1.0.0.zip`（已自動轉為 `service_worker` 並使用全尺寸 PNG 圖示）。
-3. 權限理由填寫：
-   - `storage`：於本機儲存使用者的 Gemini API Key、字幕外觀偏好與每日額度防呆計數。
-   - `host_permissions`：`youtube.com` 用於擷取使用者主動啟動之影片音訊並疊加雙語字幕；`generativelanguage.googleapis.com` 用於連線使用者自備金鑰之 Gemini 轉錄與翻譯 API。
-4. 隱私權分頁勾選僅處理使用者主動觸發之網站內容且不傳輸予開發者，並附上 GitHub 上的 `PRIVACY.md` 連結。
+- **Firefox AMO**：上傳 `dist/live-bilingual-subtitles-firefox-v1.1.0.zip`，隱私權政策貼上 [PRIVACY.md](./PRIVACY.md)；`manifest.json` 已內建 `data_collection_permissions: { "required": ["websiteContent"] }` 與 `optional_host_permissions`。
+- **Chrome Web Store**：上傳 `dist/live-bilingual-subtitles-chrome-v1.1.0.zip`；權限理由填寫 `storage`（本地儲存設定與每日防呆計數）、`host_permissions`（YouTube 字幕與主流 AI API 端點）、`optional_host_permissions`（僅於使用者選用自訂 OpenAI 相容端點時動態請求該單一網域權限）。
 
 ---
 

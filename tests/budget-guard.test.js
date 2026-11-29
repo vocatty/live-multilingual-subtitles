@@ -92,3 +92,16 @@ test('估算費用依官方費率正確計算', () => {
   });
   assert.ok(Math.abs(cost - 0.809) < 1e-6);
 });
+
+test('多供應商費率估算與常見餘額不足錯誤分類（402 / insufficient_quota / credit balance）', () => {
+  assert.equal(isQuotaOrAuthError({ status: 402, message: 'Payment Required' }).isHardStop, true);
+  assert.equal(isQuotaOrAuthError({ message: 'Your credit balance is too low to access the Anthropic API' }).isHardStop, true);
+  assert.equal(isQuotaOrAuthError({ message: 'insufficient_quota' }).isHardStop, true);
+
+  const claudeCost = calculateEstimatedCostUsd(
+    { audioSeconds: 0, translateInputTokens: 1_000_000, translateOutputTokens: 1_000_000, translateThoughtTokens: 0 },
+    'claude',
+  );
+  // Claude Haiku 4.5 參考費率：$1.00/1M in + $5.00/1M out = $6.00
+  assert.ok(Math.abs(claudeCost - 6.0) < 1e-6);
+});

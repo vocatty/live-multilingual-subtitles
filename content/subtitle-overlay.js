@@ -129,7 +129,7 @@ export function createSubtitleOverlay(playerContainer) {
   const entries = []; // { id, sourceText, languageCode, translatedText }
   let interimText = '';
   let interimLang = '';
-  let appearance = { fontSize: 'medium', opacity: 0.8 };
+  let appearance = { fontSize: 'medium', opacity: 0.8, displayMode: 'bilingual' };
   let fadeTimer = null;
   let bannerTimer = null;
 
@@ -145,13 +145,19 @@ export function createSubtitleOverlay(playerContainer) {
 
   function render() {
     const scale = FONT_SCALE[appearance.fontSize] || FONT_SCALE.medium;
+    const translatedOnly = appearance.displayMode === 'translated_only';
     box.style.backgroundColor = `rgba(15, 23, 42, ${appearance.opacity})`;
 
     while (listEl.firstChild) {
       listEl.removeChild(listEl.firstChild);
     }
 
+    let renderedRows = 0;
     for (const item of entries) {
+      if (translatedOnly && !item.translatedText && entries.some((e) => e.translatedText)) {
+        continue;
+      }
+
       const row = document.createElement('div');
       Object.assign(row.style, {
         display: 'flex',
@@ -159,14 +165,17 @@ export function createSubtitleOverlay(playerContainer) {
         gap: '2px',
       });
 
-      const srcLine = document.createElement('div');
-      Object.assign(srcLine.style, {
-        fontSize: scale.source,
-        color: '#cbd5e1',
-        lineHeight: '1.35',
-      });
-      const langPrefix = item.languageCode ? `[${item.languageCode.toUpperCase()}] ` : '';
-      srcLine.textContent = `${langPrefix}${item.sourceText}`;
+      if (!translatedOnly) {
+        const srcLine = document.createElement('div');
+        Object.assign(srcLine.style, {
+          fontSize: scale.source,
+          color: '#cbd5e1',
+          lineHeight: '1.35',
+        });
+        const langPrefix = item.languageCode ? `[${item.languageCode.toUpperCase()}] ` : '';
+        srcLine.textContent = `${langPrefix}${item.sourceText}`;
+        row.appendChild(srcLine);
+      }
 
       const tgtLine = document.createElement('div');
       Object.assign(tgtLine.style, {
@@ -176,13 +185,13 @@ export function createSubtitleOverlay(playerContainer) {
         lineHeight: '1.4',
       });
       tgtLine.textContent = item.translatedText || '翻譯中…';
-
-      row.appendChild(srcLine);
       row.appendChild(tgtLine);
+
       listEl.appendChild(row);
+      renderedRows += 1;
     }
 
-    if (interimText) {
+    if (!translatedOnly && interimText) {
       interimEl.style.display = 'block';
       interimEl.style.fontSize = scale.source;
       const prefix = interimLang ? `[${interimLang.toUpperCase()}] ` : '';
@@ -192,7 +201,7 @@ export function createSubtitleOverlay(playerContainer) {
       interimEl.textContent = '';
     }
 
-    const hasContent = entries.length > 0 || Boolean(interimText);
+    const hasContent = renderedRows > 0 || (!translatedOnly && Boolean(interimText));
     box.style.display = hasContent ? 'flex' : 'none';
     if (hasContent) scheduleFade();
   }

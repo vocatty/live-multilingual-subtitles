@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, PRICING } from './constants.js';
+import { DEFAULT_SETTINGS, PRICING, TRANSLATOR_PROVIDERS } from './constants.js';
 
 export function getLocalDateKey(now = new Date()) {
   const y = now.getFullYear();
@@ -21,15 +21,16 @@ export function createEmptyUsage(dateKey) {
   };
 }
 
-export function calculateEstimatedCostUsd(usage) {
+export function calculateEstimatedCostUsd(usage, provider = 'gemini') {
+  const rates = TRANSLATOR_PROVIDERS[provider] || TRANSLATOR_PROVIDERS.gemini;
   const audioCost = ((usage.audioSeconds || 0) / 60) * PRICING.TRANSCRIBE_PER_MIN_USD;
-  const inputCost = ((usage.translateInputTokens || 0) / 1_000_000) * PRICING.TRANSLATE_INPUT_PER_1M_USD;
+  const inputCost = ((usage.translateInputTokens || 0) / 1_000_000) * rates.inputPer1MUsd;
   const outputTokens = (usage.translateOutputTokens || 0) + (usage.translateThoughtTokens || 0);
-  const outputCost = (outputTokens / 1_000_000) * PRICING.TRANSLATE_OUTPUT_PER_1M_USD;
+  const outputCost = (outputTokens / 1_000_000) * rates.outputPer1MUsd;
   return audioCost + inputCost + outputCost;
 }
 
-const QUOTA_OR_AUTH_PATTERN = /(resource_exhausted|quota|rate\s*limit|billing|exceeded|api\s*key|unauthorized|permission_denied)/i;
+const QUOTA_OR_AUTH_PATTERN = /(resource_exhausted|insufficient_quota|credit\s+balance|quota|rate[_\s]*limit|billing|exceeded|invalid[_\s]*api[_\s]*key|api\s*key|unauthorized|authentication_error|permission_denied)/i;
 
 export function isQuotaOrAuthError(err = {}) {
   const status = Number(err.status);
@@ -38,6 +39,9 @@ export function isQuotaOrAuthError(err = {}) {
 
   if (status === 429) {
     return { isHardStop: true, reason: 'API 回傳 HTTP 429（配額已用盡或超過速率限制）' };
+  }
+  if (status === 402) {
+    return { isHardStop: true, reason: 'API 帳戶餘額不足（HTTP 402），已自動停止翻譯' };
   }
   if (status === 401 || status === 403) {
     return { isHardStop: true, reason: `API 金鑰驗證失敗（HTTP ${status}）` };
@@ -69,7 +73,7 @@ export function createBudgetGuard(options = {}) {
     if (settings.mode === 'budget') {
       const maxUsd = Number(settings.dailyMaxUsd);
       if (!Number.isFinite(maxUsd) || maxUsd <= 0) return 1;
-      return calculateEstimatedCostUsd(usage) / maxUsd;
+      return calculateEstimatedCostUsd(usage, settings.translatorProvider) / maxUsd;
     }
 
     const maxMin = Number(settings.dailyMaxMinutes);
@@ -117,9 +121,13 @@ export function createBudgetGuard(options = {}) {
     updateSettings(nextSettings = {}, updateOpts = {}) {
       ensureCurrentDay();
       const prevKey = settings.apiKey;
+      const prevTransKey = settings.translatorApiKey;
+      const prevProvider = settings.translatorProvider;
       settings = { ...settings, ...nextSettings };
       const keyChanged = updateOpts.apiKeyChanged ?? (
-        typeof nextSettings.apiKey === 'string' && nextSettings.apiKey !== prevKey
+        (typeof nextSettings.apiKey === 'string' && nextSettings.apiKey !== prevKey) ||
+        (typeof nextSettings.translatorApiKey === 'string' && nextSettings.translatorApiKey !== prevTransKey) ||
+        (typeof nextSettings.translatorProvider === 'string' && nextSettings.translatorProvider !== prevProvider)
       );
       if (keyChanged && usage.quotaExhausted) {
         usage.quotaExhausted = false;
@@ -173,7 +181,7 @@ export function createBudgetGuard(options = {}) {
     getSnapshot() {
       ensureCurrentDay();
       const usageRatio = computeUsageRatio();
-      const estimatedCostUsd = calculateEstimatedCostUsd(usage);
+      const estimatedCostUsd = calculateEstimatedCostUsd(usage, settings.translatorProvider);
       let status = 'OK';
       if (usage.quotaExhausted) status = 'QUOTA_EXHAUSTED';
       else if (usageRatio >= 1) status = 'LIMIT_REACHED';

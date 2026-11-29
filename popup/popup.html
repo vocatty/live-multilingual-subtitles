@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>直播即時雙語字幕</title>
+  <title>直播即時多語翻譯字幕</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <header class="header">
-    <h1>直播雙語字幕</h1>
+    <h1>直播即時翻譯字幕</h1>
     <span id="statusBadge" class="badge badge-idle">就緒</span>
   </header>
 
@@ -31,6 +31,95 @@
           <button id="unlockBtn" class="btn-danger-link" type="button" hidden>解除配額鎖定</button>
         </div>
       </div>
+    </section>
+
+    <section class="card">
+      <h2>語言與字幕顯示</h2>
+      <div class="field-grid">
+        <label class="field">
+          <span>翻譯目標語言</span>
+          <select id="targetLanguage">
+            <option value="zh-Hant">繁體中文（台灣）</option>
+            <option value="zh-Hans">簡體中文</option>
+            <option value="en">英文 (English)</option>
+            <option value="ja">日文 (日本語)</option>
+            <option value="ko">韓文 (한국어)</option>
+            <option value="es">西班牙文 (Español)</option>
+            <option value="fr">法文 (Français)</option>
+            <option value="de">德文 (Deutsch)</option>
+            <option value="th">泰文 (ไทย)</option>
+            <option value="vi">越南文 (Tiếng Việt)</option>
+            <option value="custom">自訂語言…</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>字幕模式</span>
+          <select id="displayMode">
+            <option value="bilingual">雙語字幕（原文＋譯文）</option>
+            <option value="translated_only">僅顯示翻譯字幕</option>
+          </select>
+        </label>
+        <label id="customLanguageField" class="field full" hidden>
+          <span>自訂目標語言名稱</span>
+          <input id="customTargetLanguage" type="text" placeholder="例如：粵語、印尼文、義大利文">
+        </label>
+        <label class="field">
+          <span>字體大小</span>
+          <select id="fontSize">
+            <option value="small">小</option>
+            <option value="medium" selected>中</option>
+            <option value="large">大</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>背景不透明度（<span id="opacityValue">80%</span>）</span>
+          <input id="opacity" type="range" min="0.3" max="1" step="0.05" value="0.8">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>API 與翻譯模型設定</h2>
+      <label class="field full">
+        <span>① 語音辨識 Key（Gemini Live Transcribe，必填）</span>
+        <div class="api-row">
+          <input id="apiKey" type="password" placeholder="貼上你的 Gemini API Key" autocomplete="off">
+          <button id="testKeyBtn" class="btn-secondary" type="button">測試</button>
+        </div>
+      </label>
+
+      <label class="field full">
+        <span>② 文字翻譯供應商</span>
+        <select id="translatorProvider">
+          <option value="gemini">Google Gemini（預設，可共用上方 Key）</option>
+          <option value="openai">OpenAI（ChatGPT）</option>
+          <option value="claude">Anthropic（Claude）</option>
+          <option value="openai_compatible">OpenAI 相容自訂端點（DeepSeek / Groq / OpenRouter / Ollama）</option>
+        </select>
+      </label>
+
+      <label id="translatorBaseUrlField" class="field full" hidden>
+        <span>自訂端點 Base URL</span>
+        <input id="translatorBaseUrl" type="url" placeholder="https://api.deepseek.com/v1">
+      </label>
+
+      <div class="field-grid">
+        <label class="field full">
+          <span id="translatorKeyLabel">翻譯 API Key（選 Gemini 時留空即共用上方 Key）</span>
+          <div class="api-row">
+            <input id="translatorApiKey" type="password" placeholder="留空則共用 Gemini Key" autocomplete="off">
+            <button id="testTranslatorBtn" class="btn-secondary" type="button">測試翻譯</button>
+          </div>
+        </label>
+        <label class="field full">
+          <span>翻譯模型名稱（留空使用建議預設）</span>
+          <input id="translatorModel" type="text" placeholder="gemini-3.5-flash-lite">
+        </label>
+      </div>
+
+      <p class="hint">
+        建議使用 Google AI Studio <strong>未綁定信用卡（Free Tier）</strong>的 Gemini Key 搭配免費安全模式，額度用完立即停機零帳單風險。
+      </p>
     </section>
 
     <section class="card">
@@ -65,35 +154,7 @@
       </div>
     </section>
 
-    <section class="card">
-      <h2>字幕外觀</h2>
-      <div class="field-grid">
-        <label class="field">
-          <span>字體大小</span>
-          <select id="fontSize">
-            <option value="small">小</option>
-            <option value="medium" selected>中</option>
-            <option value="large">大</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>背景不透明度（<span id="opacityValue">80%</span>）</span>
-          <input id="opacity" type="range" min="0.3" max="1" step="0.05" value="0.8">
-        </label>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>Gemini API Key 設定</h2>
-      <div class="api-row">
-        <input id="apiKey" type="password" placeholder="貼上你的 Gemini API Key" autocomplete="off">
-        <button id="testKeyBtn" class="btn-secondary" type="button">測試</button>
-      </div>
-      <p class="hint">
-        建議於 Google AI Studio 建立<strong>未綁定信用卡（Free Tier）</strong>專案的 API Key，額度用完時由 Google 端直接停止服務，確保零額外費用。
-      </p>
-      <button id="saveBtn" class="btn-save" type="button">儲存設定</button>
-    </section>
+    <button id="saveBtn" class="btn-save" type="button">儲存全部設定</button>
   </main>
 
   <script type="module" src="popup.js"></script>
