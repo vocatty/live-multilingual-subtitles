@@ -4,9 +4,12 @@
 
 > **已就緒之專案資訊**：
 > 1. GitHub 倉庫：`https://github.com/vocatty/live-multilingual-subtitles`
-> 2. Firefox AMO ID：`live-multilingual-subtitles@vocatty.github.io`
-> 3. 贊助連結（非台灣地區適用）：`https://ko-fi.com/Z1J32BHRUX`
-> 4. 上傳套件（已由 `npm run package` 產出）：
+> 2. Chrome Web Store（已上架）：`https://chromewebstore.google.com/detail/live-multilingual-subtitl/ogpfmbmnbiddklnfeojlcgdmgipfjnig`
+> 3. Firefox AMO ID：`live-multilingual-subtitles@vocatty.github.io`（審核中）
+> 4. 贊助連結：
+>    - 台灣地區（綠界 ECPay）：`https://p.ecpay.com.tw/DAD8CD5`
+>    - 非台灣地區（Ko-fi）：`https://ko-fi.com/Z1J32BHRUX`
+> 5. 上傳套件（已由 `npm run package` 產出）：
 >    - `dist/live-bilingual-subtitles-firefox-v1.5.0.zip`（上傳 Firefox AMO）
 >    - `dist/live-bilingual-subtitles-chrome-v1.5.0.zip`（上傳 Chrome Web Store）
 
@@ -67,7 +70,9 @@
   MIT-licensed (https://github.com/vocatty/live-multilingual-subtitles) with zero developer backend servers. API keys stay strictly in local browser storage, and audio/text are transmitted only when you explicitly start a session, directly to your chosen provider or local server.
 
   VOLUNTARY SUPPORT
-  100% free and open source. If you are outside Taiwan and would like to support development: https://ko-fi.com/Z1J32BHRUX (for supporters outside Taiwan; a Taiwan domestic option will be added later).
+  100% free and open source. If you would like to support development:
+  - Taiwan (ECPay): https://p.ecpay.com.tw/DAD8CD5
+  - International / Outside Taiwan (Ko-fi): https://ko-fi.com/Z1J32BHRUX
 
 ---
 

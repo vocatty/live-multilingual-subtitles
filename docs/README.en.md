@@ -4,6 +4,11 @@
 
 An open-source, zero-dependency, serverless **Manifest V3** browser extension for **Firefox & Chrome**. Watch foreign-language **YouTube** or **Twitch** livestreams and VODs with real-time speech recognition, automatic language detection, customizable target-language translation, and theatre/fullscreen-safe subtitles overlaid directly inside the player — with automatic Twitch ad-break pause & seamless auto-resume, protected by a strict 3-layer quota shutoff.
 
+## Install
+
+- **Chrome / Edge / Brave (Chrome Web Store)**: [Install from Chrome Web Store](https://chromewebstore.google.com/detail/live-multilingual-subtitl/ogpfmbmnbiddklnfeojlcgdmgipfjnig)
+- **Firefox (Firefox Add-ons / AMO)**: Currently under review — link will be added once approved (meanwhile you can load it locally via [Development & Testing](#development-testing--store-packaging)).
+
 ---
 
 ## Key Features & Use Cases
@@ -12,6 +17,7 @@ An open-source, zero-dependency, serverless **Manifest V3** browser extension fo
 - **Theatre Mode, Fullscreen & Ad-Break Auto-Resume**:
   - Losslessly follows Twitch Theatre Mode and Fullscreen containers without clearing existing subtitles or blocking chat, automatically clamping vertical height into view.
   - Automatically pauses audio capture during Twitch ads to save quota, then seamlessly rebinds the `<video>` element and resumes translation once the stream returns.
+- **Center Voice Focus & Adjustable Voice Gate (Live Toggle)**: Optionally attenuate stereo game music / side-panned NPC voices with Mid/Side center extraction + 100Hz capture-branch highpass filter and tune the VAD threshold live without altering playback audio.
 - **3 Instant Subtitle Modes**:
   - **Bilingual (Source + Translation)**
   - **Translation Only**
@@ -73,8 +79,9 @@ npm run package
 ## Support This Project (Donate)
 
 This extension is 100% free and open source with no paywalled features. If you find it helpful, voluntary support is greatly appreciated:
-- **Ko-fi (For supporters outside Taiwan)**: [https://ko-fi.com/Z1J32BHRUX](https://ko-fi.com/Z1J32BHRUX)
-  *(Note: Due to regional PayPal transfer rules, Ko-fi is for international supporters outside Taiwan. A domestic option for Taiwan supporters will be provided separately.)*
+- **Taiwan (ECPay)**: [https://p.ecpay.com.tw/DAD8CD5](https://p.ecpay.com.tw/DAD8CD5)
+- **International / Outside Taiwan (Ko-fi)**: [https://ko-fi.com/Z1J32BHRUX](https://ko-fi.com/Z1J32BHRUX)
+  *(Note: Due to regional PayPal transfer rules, supporters in Taiwan can use ECPay while international supporters outside Taiwan can use Ko-fi.)*
 
 ---
 

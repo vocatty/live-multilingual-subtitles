@@ -1,3 +1,6 @@
 # GitHub Sponsor button configuration
-# Note: Ko-fi via PayPal is for supporters outside Taiwan (Taiwan domestic option coming soon).
+# - Taiwan domestic supporters (ECPay): https://p.ecpay.com.tw/DAD8CD5
+# - International supporters outside Taiwan (Ko-fi / PayPal): https://ko-fi.com/Z1J32BHRUX
 ko_fi: Z1J32BHRUX
+custom:
+  - https://p.ecpay.com.tw/DAD8CD5

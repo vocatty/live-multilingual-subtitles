@@ -4,6 +4,11 @@
 
 一款純原生 JavaScript（零外部套件、零混淆、零開發者伺服器）的開源 **Firefox & Chrome Manifest V3** 擴充套件。觀看外語 **YouTube** 或 **Twitch** 直播與影片（VOD）時，直接從影片音訊**自動偵測說話語言**，即時產生原文字幕或翻譯成你指定的目標語言，疊加於播放器內（**劇院模式與全螢幕自動跟隨**），支援 **Twitch 廣告期間自動暫停省額度、結束後自動續翻**，並內建嚴格的**三道額度熔斷保護**避免意外帳單。
 
+## 安裝下載（瀏覽器商店）
+
+- **Chrome / Edge / Brave（Chrome 線上應用程式商店）**：[立即安裝 Live Multilingual Subtitles](https://chromewebstore.google.com/detail/live-multilingual-subtitl/ogpfmbmnbiddklnfeojlcgdmgipfjnig)
+- **Firefox（Firefox Add-ons / AMO）**：審核中，通過後將補上商店連結（目前可先參考下方[本機開發與試用](#本機開發測試與雙商店打包)於 `about:debugging` 載入）
+
 ---
 
 ## 主要用途與核心特色
@@ -12,6 +17,7 @@
 - **劇院模式、全螢幕與廣告切換自動續翻**：
   - 切換 Twitch 劇院模式（Theatre Mode）或全螢幕時，字幕無損跟隨播放器容器且不遮擋右側聊天室，並自動維持在可視高度內。
   - 偵測 Twitch 廣告播放期間自動暫停送音以節省額度；廣告結束或播放器重建 `<video>` 時自動重綁並無縫續翻（免手動重啟）。
+- **中置人聲增強與可調人聲門檻（即時生效）**：可依實況遊戲音量即時開啟立體聲中置人聲強化（衰減側向 3D 遊戲 NPC 與背景音樂，搭配擷取支路 100Hz 高通濾波）並微調人聲音量門檻，不影響影片原聲播放。
 - **三種字幕顯示模式（即時切換）**：
   - **雙語字幕（原文＋譯文）**
   - **僅顯示翻譯字幕**
@@ -73,8 +79,9 @@ npm run package
 ## 支持開發（Donate）
 
 本套件完全免費開源、無任何付費鎖定功能。若覺得這個工具對你有幫助，歡迎自願小額贊助支持維護：
-- **Ko-fi（非台灣地區使用）**：[https://ko-fi.com/Z1J32BHRUX](https://ko-fi.com/Z1J32BHRUX)
-  *(註：受限於 PayPal 台灣境內轉帳規定，Ko-fi 僅供非台灣地區使用者贊助；台灣地區贊助管道將於日後另行提供。)*
+- **台灣地區專用（綠界 ECPay）**：[https://p.ecpay.com.tw/DAD8CD5](https://p.ecpay.com.tw/DAD8CD5)
+- **非台灣地區（Ko-fi）**：[https://ko-fi.com/Z1J32BHRUX](https://ko-fi.com/Z1J32BHRUX)
+  *(註：受限於 PayPal 台灣境內轉帳規定，台灣地區使用者請使用綠界 ECPay，非台灣地區使用者可使用 Ko-fi。)*
 
 ---
 

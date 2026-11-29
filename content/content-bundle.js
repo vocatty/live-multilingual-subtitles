@@ -280,6 +280,7 @@ const UI_MESSAGES = Object.freeze({
     bgGeminiTestOk: 'Gemini 語音金鑰驗證成功，可正常連線',
     bgTranslatorTestOk: '翻譯模型驗證成功（{model} → {sample}）',
     bgNetworkFailed: '網路連線失敗：{err}',
+    donateLinkTw: '♥ 台灣地區支持開發（綠界 ECPay）',
     donateLink: '♥ 支持開源開發（Ko-fi，非台灣地區適用）',
   }),
 
@@ -393,6 +394,7 @@ const UI_MESSAGES = Object.freeze({
     bgGeminiTestOk: 'Gemini 语音密钥验证成功，可正常连接',
     bgTranslatorTestOk: '翻译模型验证成功（{model} → {sample}）',
     bgNetworkFailed: '网络连接失败：{err}',
+    donateLinkTw: '♥ 台湾地区支持开发（绿界 ECPay）',
     donateLink: '♥ 支持开源开发（Ko-fi，非台湾地区适用）',
   }),
 
@@ -506,6 +508,7 @@ const UI_MESSAGES = Object.freeze({
     bgGeminiTestOk: 'Gemini speech API key verified successfully',
     bgTranslatorTestOk: 'Translation model verified ({model} → {sample})',
     bgNetworkFailed: 'Network error: {err}',
+    donateLinkTw: '♥ Support this project (ECPay · Taiwan)',
     donateLink: '♥ Support this project (Ko-fi · International / Outside Taiwan)',
   }),
 
@@ -619,6 +622,7 @@ const UI_MESSAGES = Object.freeze({
     bgGeminiTestOk: 'Gemini 音声キーの接続確認に成功しました',
     bgTranslatorTestOk: '翻訳モデルの接続確認成功（{model} → {sample}）',
     bgNetworkFailed: 'ネットワークエラー：{err}',
+    donateLinkTw: '♥ 開発を支援する（ECPay・台湾国内向け）',
     donateLink: '♥ 開発を支援する（Ko-fi・台湾以外の方向け）',
   }),
 
@@ -732,6 +736,7 @@ const UI_MESSAGES = Object.freeze({
     bgGeminiTestOk: 'Gemini 음성 API 키 확인 성공',
     bgTranslatorTestOk: '번역 모델 확인 성공 ({model} → {sample})',
     bgNetworkFailed: '네트워크 오류: {err}',
+    donateLinkTw: '♥ 오픈소스 개발 후원하기 (ECPay · 대만 지역)',
     donateLink: '♥ 오픈소스 개발 후원하기 (Ko-fi · 대만 외 지역)',
   }),
 });

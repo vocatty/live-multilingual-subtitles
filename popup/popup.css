@@ -286,6 +286,10 @@ body {
 }
 
 .popup-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   text-align: center;
   padding: 2px 0 4px;
 }

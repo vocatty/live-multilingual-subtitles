@@ -401,4 +401,12 @@ test('manifest.json 與 Popup 支援 YouTube 與 Twitch (v1.5.0) 且維持最小
   const popupSrc = fs.readFileSync(new URL('../popup/popup.js', import.meta.url), 'utf8');
   assert.equal(popupSrc.includes('isSupportedSiteUrl'), true);
   assert.equal(popupSrc.includes("startsWith('https://www.youtube.com/')"), false);
+
+  const popupHtml = fs.readFileSync(new URL('../popup/popup.html', import.meta.url), 'utf8');
+  assert.ok(popupHtml.includes('https://p.ecpay.com.tw/DAD8CD5'), 'Popup 應包含台灣地區綠界贊助連結');
+  assert.ok(popupHtml.includes('https://ko-fi.com/Z1J32BHRUX'), 'Popup 應包含非台灣地區 Ko-fi 贊助連結');
+
+  const fundingYml = fs.readFileSync(new URL('../.github/FUNDING.yml', import.meta.url), 'utf8');
+  assert.ok(fundingYml.includes('https://p.ecpay.com.tw/DAD8CD5'), 'FUNDING.yml 應包含台灣綠界贊助連結');
+  assert.ok(fundingYml.includes('Z1J32BHRUX'), 'FUNDING.yml 應包含 Ko-fi 贊助設定');
 });
