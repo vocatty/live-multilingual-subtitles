@@ -1,0 +1,192 @@
+import { ENDPOINTS, MODELS } from './constants.js';
+
+const KANA_OR_HANGUL = /[\u3040-\u30ff\u31f0-\u31ff\uac00-\ud7af\u1100-\u11ff]/;
+const SIMPLIFIED_UNIQUE = /[这这个们说视频关注频道欢迎谢谢没会对发为与从来时国产经进动问题听点关开实样机让给还过进运边错难现应电体爱党车书长门间]/;
+const CJK_CHAR = /[\u4e00-\u9fff]/g;
+const LETTER_OR_CJK = /[\p{L}\u4e00-\u9fff]/gu;
+
+export function isLikelyTraditionalChinese(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return false;
+  if (KANA_OR_HANGUL.test(trimmed)) return false;
+  if (SIMPLIFIED_UNIQUE.test(trimmed)) return false;
+
+  const cjkMatches = trimmed.match(CJK_CHAR) || [];
+  const letterMatches = trimmed.match(LETTER_OR_CJK) || [];
+  if (letterMatches.length === 0) return false;
+  return cjkMatches.length / letterMatches.length >= 0.6;
+}
+
+const SYSTEM_INSTRUCTION =
+  '你是即時直播字幕翻譯員。請將使用者的直播語音逐字句翻成自然流暢的台灣繁體中文。' +
+  '僅輸出翻譯後的繁體中文句子本身，不要加上引號、標籤、解釋或前後綴。若原文已經是繁體中文，直接原樣輸出。';
+
+export function buildTranslationRequest({ text, history = [], model = MODELS.TRANSLATE_TEXT }) {
+  const lines = [];
+  const recent = history.slice(-2);
+  let contextChars = 0;
+  const ctxLines = [];
+  for (const pair of recent) {
+    const line = `原文：${pair.source}\n譯文：${pair.target}`;
+    if (contextChars + line.length <= 200) {
+      ctxLines.push(line);
+      contextChars += line.length;
+    }
+  }
+  if (ctxLines.length > 0) {
+    lines.push('【前文參考（僅供語境銜接，請勿重複翻譯）】');
+    lines.push(...ctxLines);
+    lines.push('');
+  }
+  lines.push('【請翻譯此句】');
+  lines.push(String(text || '').trim());
+
+  return {
+    url: ENDPOINTS.INTERACTIONS_URL,
+    headers(apiKey) {
+      return {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'Api-Revision': ENDPOINTS.API_REVISION,
+      };
+    },
+    body: {
+      model,
+      system_instruction: SYSTEM_INSTRUCTION,
+      input: lines.join('\n'),
+      generation_config: {
+        thinking_level: 'minimal',
+      },
+    },
+  };
+}
+
+export function parseInteractionResponse(json) {
+  let text = '';
+  const steps = Array.isArray(json?.steps) ? json.steps : [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i];
+    if (step?.type === 'model_output' && Array.isArray(step.content)) {
+      const parts = step.content
+        .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+        .map((part) => part.text);
+      if (parts.length > 0) {
+        text = parts.join('').trim();
+        break;
+      }
+    }
+  }
+  if (!text && Array.isArray(json?.outputs)) {
+    const parts = json.outputs
+      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text);
+    text = parts.join('').trim();
+  }
+
+  const rawUsage = json?.usage || {};
+  return {
+    text,
+    usage: {
+      inputTokens: Number(rawUsage.total_input_tokens ?? rawUsage.input_tokens ?? 0) || 0,
+      outputTokens: Number(rawUsage.total_output_tokens ?? rawUsage.output_tokens ?? 0) || 0,
+      thoughtTokens: Number(rawUsage.total_thought_tokens ?? rawUsage.thought_tokens ?? 0) || 0,
+    },
+  };
+}
+
+export function createTranslationQueue({
+  translateFn,
+  onResult,
+  onError,
+  maxConcurrent = 2,
+  maxPending = 4,
+  maxHistory = 2,
+}) {
+  const pending = [];
+  const history = [];
+  let active = 0;
+  let generation = 0;
+
+  function pump() {
+    while (active < maxConcurrent && pending.length > 0) {
+      const job = pending.shift();
+      const jobGen = generation;
+      active += 1;
+
+      let promise;
+      try {
+        promise = Promise.resolve(translateFn({
+          id: job.id,
+          text: job.text,
+          languageCode: job.languageCode,
+          history: history.slice(-maxHistory),
+        }));
+      } catch (err) {
+        promise = Promise.reject(err);
+      }
+
+      promise
+        .then((res) => {
+          active -= 1;
+          if (jobGen !== generation) return;
+          const translatedText = String(res?.text || '').trim();
+          if (translatedText) {
+            history.push({ source: job.text, target: translatedText });
+            if (history.length > maxHistory) history.shift();
+          }
+          onResult?.({
+            id: job.id,
+            sourceText: job.text,
+            translatedText,
+            languageCode: job.languageCode || null,
+            usage: res?.usage || { inputTokens: 0, outputTokens: 0, thoughtTokens: 0 },
+            skipped: false,
+          });
+          pump();
+        })
+        .catch((err) => {
+          active -= 1;
+          if (jobGen !== generation) return;
+          onError?.(err, job);
+          pump();
+        });
+    }
+  }
+
+  return {
+    enqueue({ id, text, languageCode = null }) {
+      const cleaned = String(text || '').trim();
+      if (!cleaned) return;
+
+      if (isLikelyTraditionalChinese(cleaned)) {
+        history.push({ source: cleaned, target: cleaned });
+        if (history.length > maxHistory) history.shift();
+        onResult?.({
+          id,
+          sourceText: cleaned,
+          translatedText: cleaned,
+          languageCode: languageCode || 'zh-Hant',
+          usage: { inputTokens: 0, outputTokens: 0, thoughtTokens: 0 },
+          skipped: true,
+        });
+        return;
+      }
+
+      if (pending.length >= maxPending) {
+        pending.shift();
+      }
+      pending.push({ id, text: cleaned, languageCode });
+      pump();
+    },
+
+    clear() {
+      generation += 1;
+      pending.length = 0;
+      history.length = 0;
+    },
+
+    getPendingCount() {
+      return pending.length;
+    },
+  };
+}
