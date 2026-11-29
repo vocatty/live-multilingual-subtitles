@@ -72,6 +72,10 @@ export const AUDIO_CONFIG = Object.freeze({
   SILENCE_PAUSE_MS: 2000,
   RING_BUFFER_MS: 2000,
   RMS_THRESHOLD: 0.008,
+  MIN_RMS_THRESHOLD: 0.004,
+  MAX_RMS_THRESHOLD: 0.06,
+  CENTER_VOICE_STRENGTH: 2.0,
+  HIGHPASS_HZ: 100,
 });
 
 export const PRICING = Object.freeze({
@@ -102,6 +106,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   dailyMaxUsd: 0.20,
   fontSize: 'medium', // 'small' | 'medium' | 'large'
   opacity: 0.8,
+  voiceFocusMode: false, // 中置人聲增強（衰減立體聲遊戲背景與側向 NPC 語音）
+  vadRmsThreshold: 0.008, // 可調人聲門檻（0.004 - 0.060）
 });
 
 export const STORAGE_KEYS = Object.freeze({

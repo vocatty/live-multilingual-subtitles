@@ -154,6 +154,55 @@ export function computeRms(float32Samples) {
   return Math.sqrt(sumSq / float32Samples.length);
 }
 
+export function clampRmsThreshold(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return AUDIO_CONFIG.RMS_THRESHOLD;
+  return Math.max(AUDIO_CONFIG.MIN_RMS_THRESHOLD, Math.min(AUDIO_CONFIG.MAX_RMS_THRESHOLD, num));
+}
+
+export function extractCenterVoice(
+  left,
+  right,
+  { enabled = false, strength = AUDIO_CONFIG.CENTER_VOICE_STRENGTH } = {},
+) {
+  if (!left || left.length === 0) return left || new Float32Array(0);
+  if (!right || right.length !== left.length) return left;
+
+  const len = left.length;
+  const out = new Float32Array(len);
+
+  if (!enabled) {
+    for (let i = 0; i < len; i++) {
+      out[i] = (left[i] + right[i]) * 0.5;
+    }
+    return out;
+  }
+
+  let midSq = 0;
+  let sideSq = 0;
+  for (let i = 0; i < len; i++) {
+    const mid = (left[i] + right[i]) * 0.5;
+    const side = (left[i] - right[i]) * 0.5;
+    out[i] = mid;
+    midSq += mid * mid;
+    sideSq += side * side;
+  }
+
+  const midRms = Math.sqrt(midSq / len);
+  if (midRms === 0) {
+    out.fill(0);
+    return out;
+  }
+  const sideRms = Math.sqrt(sideSq / len);
+  const gain = midRms / (midRms + sideRms * strength);
+  if (gain < 0.9999) {
+    for (let i = 0; i < len; i++) {
+      out[i] *= gain;
+    }
+  }
+  return out;
+}
+
 export function createChunker(samplesPerChunk = AUDIO_CONFIG.SAMPLES_PER_CHUNK) {
   let pending = new Int16Array(0);
 
@@ -208,7 +257,7 @@ export function createRingBuffer(maxChunks = Math.floor(AUDIO_CONFIG.RING_BUFFER
 }
 
 export function createHybridVad(options = {}) {
-  const rmsThreshold = options.rmsThreshold ?? AUDIO_CONFIG.RMS_THRESHOLD;
+  let rmsThreshold = clampRmsThreshold(options.rmsThreshold ?? AUDIO_CONFIG.RMS_THRESHOLD);
   const chunkMs = options.chunkMs ?? AUDIO_CONFIG.CHUNK_MS;
   const silenceEndMs = options.silenceEndMs ?? AUDIO_CONFIG.SILENCE_END_MS;
   const silencePauseMs = options.silencePauseMs ?? AUDIO_CONFIG.SILENCE_PAUSE_MS;
@@ -243,6 +292,12 @@ export function createHybridVad(options = {}) {
       }
 
       return { sendAudio: !paused, sendStreamEnd: false, paused };
+    },
+    setRmsThreshold(next) {
+      rmsThreshold = clampRmsThreshold(next);
+    },
+    getRmsThreshold() {
+      return rmsThreshold;
     },
     reset() {
       silenceMs = 0;

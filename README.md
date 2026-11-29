@@ -1,14 +1,17 @@
-# 直播即時多語翻譯字幕（Live Multilingual Subtitles for YouTube）
+# 直播即時多語翻譯字幕（Live Subtitles for YouTube & Twitch）
 
 **繁體中文** | [English](./docs/README.en.md) | [日本語](./docs/README.ja.md)
 
-一款純原生 JavaScript（零外部套件、零混淆、零開發者伺服器）的開源 **Firefox & Chrome Manifest V3** 擴充套件。觀看外語 YouTube 直播或影片時，直接從影片音訊**自動偵測說話語言**，即時產生原文字幕或翻譯成你指定的目標語言，疊加於 YouTube 播放器內（全螢幕自動跟隨），並內建嚴格的**三道額度熔斷保護**避免意外帳單。
+一款純原生 JavaScript（零外部套件、零混淆、零開發者伺服器）的開源 **Firefox & Chrome Manifest V3** 擴充套件。觀看外語 **YouTube** 或 **Twitch** 直播與影片（VOD）時，直接從影片音訊**自動偵測說話語言**，即時產生原文字幕或翻譯成你指定的目標語言，疊加於播放器內（**劇院模式與全螢幕自動跟隨**），支援 **Twitch 廣告期間自動暫停省額度、結束後自動續翻**，並內建嚴格的**三道額度熔斷保護**避免意外帳單。
 
 ---
 
 ## 主要用途與核心特色
 
-- **不依賴 YouTube 內建自動字幕（CC）**：直接透過 Web Audio API 分流頁面 `<video>` 音訊（並維持原聲正常播放），即使直播主未開啟自動字幕或多語混講也能即時辨識。
+- **支援 YouTube 與 Twitch 直播／VOD（不依賴平台自動字幕）**：直接透過 Web Audio API 分流頁面 `<video>` 音訊（並維持原聲正常播放），即使直播主未開啟自動字幕或多語混講也能即時辨識。
+- **劇院模式、全螢幕與廣告切換自動續翻**：
+  - 切換 Twitch 劇院模式（Theatre Mode）或全螢幕時，字幕無損跟隨播放器容器且不遮擋右側聊天室，並自動維持在可視高度內。
+  - 偵測 Twitch 廣告播放期間自動暫停送音以節省額度；廣告結束或播放器重建 `<video>` 時自動重綁並無縫續翻（免手動重啟）。
 - **三種字幕顯示模式（即時切換）**：
   - **雙語字幕（原文＋譯文）**
   - **僅顯示翻譯字幕**
@@ -33,10 +36,10 @@
 
 ### 方式一：最快零安裝（使用 Google Gemini 免費額度）
 1. 前往 [Google AI Studio](https://aistudio.google.com/) 建立一把**未綁定信用卡（Free Tier）**的 Gemini API Key。
-2. 開啟任意 YouTube 直播或影片頁面，點擊瀏覽器工具列的本插件圖示。
+2. 開啟任意 YouTube 或 Twitch 直播／影片分頁，點擊瀏覽器工具列的本插件圖示。
 3. 在「① 語音辨識引擎」維持 `Google Gemini Live Transcribe`，貼上你的 Gemini API Key 並按「**測試**」。
 4. 選擇你想要的「字幕模式」、「翻譯目標語言」與「延遲模式」（文字翻譯供應商選 Gemini 時留空即自動共用同一把 Key）。
-5. 按下「**▶ 開始使用**」，雙語字幕即會疊加在 YouTube 播放器下方（可拖曳字幕頂部細條調整高度，全螢幕時會自動跟隨）。
+5. 按下「**▶ 開始使用**」，雙語字幕即會疊加在播放器下方（可拖曳字幕頂部細條調整高度，劇院模式與全螢幕時自動跟隨）。
 
 ### 方式二：搭配 ChatGPT / Claude / Groq / DeepSeek 翻譯
 1. 「① 語音辨識引擎」填入 Gemini 免費 Key（或自建 Whisper）。

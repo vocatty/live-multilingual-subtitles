@@ -8,6 +8,7 @@ const EXCLUDE_RUNTIME_FILES = new Set([
   'content/bootstrap.js',
   'content/audio-capture.js',
   'content/subtitle-overlay.js',
+  'content/player-guard.js',
   'content/index.js',
 ]);
 const INCLUDE_ROOT_FILES = ['LICENSE', 'PRIVACY.md'];

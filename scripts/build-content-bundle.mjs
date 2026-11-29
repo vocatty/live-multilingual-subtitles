@@ -6,8 +6,10 @@ const CONTENT_MODULE_ORDER = [
   'shared/constants.js',
   'shared/i18n.js',
   'shared/pcm-vad.js',
+  'shared/site-adapter.js',
   'content/audio-capture.js',
   'content/subtitle-overlay.js',
+  'content/player-guard.js',
   'content/index.js',
 ];
 

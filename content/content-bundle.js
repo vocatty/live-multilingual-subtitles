@@ -1,5 +1,5 @@
 // Auto-generated unminified classic content script bundle for Firefox AMO & Chrome Web Store.
-// Source modules: shared/browser-api.js, shared/constants.js, shared/i18n.js, shared/pcm-vad.js, content/audio-capture.js, content/subtitle-overlay.js, content/index.js
+// Source modules: shared/browser-api.js, shared/constants.js, shared/i18n.js, shared/pcm-vad.js, shared/site-adapter.js, content/audio-capture.js, content/subtitle-overlay.js, content/player-guard.js, content/index.js
 (function () {
   'use strict';
 
@@ -88,6 +88,10 @@ const AUDIO_CONFIG = Object.freeze({
   SILENCE_PAUSE_MS: 2000,
   RING_BUFFER_MS: 2000,
   RMS_THRESHOLD: 0.008,
+  MIN_RMS_THRESHOLD: 0.004,
+  MAX_RMS_THRESHOLD: 0.06,
+  CENTER_VOICE_STRENGTH: 2.0,
+  HIGHPASS_HZ: 100,
 });
 
 const PRICING = Object.freeze({
@@ -118,6 +122,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   dailyMaxUsd: 0.20,
   fontSize: 'medium', // 'small' | 'medium' | 'large'
   opacity: 0.8,
+  voiceFocusMode: false, // 中置人聲增強（衰減立體聲遊戲背景與側向 NPC 語音）
+  vadRmsThreshold: 0.008, // 可調人聲門檻（0.004 - 0.060）
 });
 
 const STORAGE_KEYS = Object.freeze({
@@ -175,7 +181,7 @@ const UI_MESSAGES = Object.freeze({
     badgeStoppedLimit: '已達上限停機',
     btnStart: '▶ 開始使用',
     btnStop: '■ 停止使用',
-    btnNeedYouTube: '請先切換至 YouTube 分頁',
+    btnNeedYouTube: '請先切換至 YouTube 或 Twitch 分頁',
     labelDailyUsage: '今日用量',
     usageFreeSummary: '{mins} / {maxMin} 分｜{reqs} / {maxReq} 次',
     usageBudgetSummary: '${cost} / ${maxUsd} USD ({pct}%)',
@@ -202,6 +208,9 @@ const UI_MESSAGES = Object.freeze({
     optMedium: '中',
     optLarge: '大',
     labelOpacity: '背景不透明度（{pct}%）',
+    labelVoiceFocus: '中置人聲增強（降低立體聲遊戲背景／側向 NPC 語音）',
+    labelVadThreshold: '人聲音量門檻（{val}，愈高愈能擋掉低音量遊戲音）',
+    hintVoiceFocus: '觀看中切換或拖曳後立即生效，僅影響辨識音訊、不改變原聲播放。',
     secApiAndModel: 'API 與翻譯模型設定',
     labelSpeechKey: '① 語音辨識 Key（Gemini Live Transcribe）',
     labelSttProvider: '① 語音辨識引擎',
@@ -245,7 +254,7 @@ const UI_MESSAGES = Object.freeze({
     msgTestingTranslator: '正在測試翻譯模型連線…',
     msgTestSuccess: '連線測試成功',
     msgTestFailed: '連線測試失敗',
-    msgStarted: '已啟動翻譯，字幕將顯示於 YouTube 播放器內',
+    msgStarted: '已啟動翻譯，字幕將顯示於播放器內',
     msgStopped: '已停止翻譯',
     msgResetDone: '已重設今日本地用量計數',
     msgUnlocked: '已解除配額鎖定',
@@ -257,13 +266,14 @@ const UI_MESSAGES = Object.freeze({
     overlayTranslating: '翻譯中…',
     overlayListening: '（辨識中…）',
     overlayStartedBanner: '已啟動即時翻譯字幕（自動偵測語言）',
-    overlayNoVideo: '目前頁面找不到播放中的 YouTube 影片',
+    overlayNoVideo: '目前頁面找不到播放中的影片',
+    overlayAdPaused: '偵測到廣告播放中，廣告結束後將自動續翻',
     overlayCaptureFailed: '音訊擷取失敗：{err}',
-    overlayNavStopped: '已切換影片，自動停止翻譯以節省額度',
+    overlayNavStopped: '已切換影片或頻道，自動停止翻譯以節省額度',
     bgNeedGeminiKey: '請先填入 Gemini API Key（用於即時語音辨識）',
     bgNeedProviderKey: '請先填入 {provider} 翻譯 API Key',
     bgNeedBaseUrl: '請先填入自訂端點 Base URL（例如 https://api.deepseek.com/v1）',
-    bgNeedYouTubeTab: '請先開啟 YouTube 直播或影片分頁，並重新整理後再試',
+    bgNeedYouTubeTab: '請先開啟 YouTube 或 Twitch 直播／影片分頁，並重新整理後再試',
     bgTakenOver: '已在其他分頁啟動翻譯',
     bgWarn80: '今日額度已達 80%，接近上限後將自動停止翻譯。',
     bgQuotaStoppedDefault: '已達 API 額度上限，已自動停止翻譯以避免額外費用',
@@ -284,7 +294,7 @@ const UI_MESSAGES = Object.freeze({
     badgeStoppedLimit: '已达上限停机',
     btnStart: '▶ 开始使用',
     btnStop: '■ 停止使用',
-    btnNeedYouTube: '请先切换至 YouTube 标签页',
+    btnNeedYouTube: '请先切换至 YouTube 或 Twitch 标签页',
     labelDailyUsage: '今日用量',
     usageFreeSummary: '{mins} / {maxMin} 分｜{reqs} / {maxReq} 次',
     usageBudgetSummary: '${cost} / ${maxUsd} USD ({pct}%)',
@@ -311,6 +321,9 @@ const UI_MESSAGES = Object.freeze({
     optMedium: '中',
     optLarge: '大',
     labelOpacity: '背景不透明度（{pct}%）',
+    labelVoiceFocus: '中置人声增强（降低立体声游戏背景／侧向 NPC 语音）',
+    labelVadThreshold: '人声音量门槛（{val}，越高越能挡掉低音量游戏音）',
+    hintVoiceFocus: '观看中切换或拖动后立即生效，仅影响识别音频、不改变原声播放。',
     secApiAndModel: 'API 与翻译模型设置',
     labelSpeechKey: '① 语音识别 Key（Gemini Live Transcribe）',
     labelSttProvider: '① 语音识别引擎',
@@ -354,7 +367,7 @@ const UI_MESSAGES = Object.freeze({
     msgTestingTranslator: '正在测试翻译模型连接…',
     msgTestSuccess: '连接测试成功',
     msgTestFailed: '连接测试失败',
-    msgStarted: '已启动翻译，字幕将显示在 YouTube 播放器内',
+    msgStarted: '已启动翻译，字幕将显示在播放器内',
     msgStopped: '已停止翻译',
     msgResetDone: '已重置今日本地用量计数',
     msgUnlocked: '已解除配额锁定',
@@ -366,13 +379,14 @@ const UI_MESSAGES = Object.freeze({
     overlayTranslating: '翻译中…',
     overlayListening: '（识别中…）',
     overlayStartedBanner: '已启动实时翻译字幕（自动检测语言）',
-    overlayNoVideo: '当前页面找不到播放中的 YouTube 视频',
+    overlayNoVideo: '当前页面找不到播放中的视频',
+    overlayAdPaused: '检测到广告播放中，广告结束后将自动续翻',
     overlayCaptureFailed: '音频采集失败：{err}',
-    overlayNavStopped: '已切换视频，自动停止翻译以节省额度',
+    overlayNavStopped: '已切换视频或频道，自动停止翻译以节省额度',
     bgNeedGeminiKey: '请先填写 Gemini API Key（用于实时语音识别）',
     bgNeedProviderKey: '请先填写 {provider} 翻译 API Key',
     bgNeedBaseUrl: '请先填写自定义端点 Base URL（例如 https://api.deepseek.com/v1）',
-    bgNeedYouTubeTab: '请先打开 YouTube 直播或视频标签页，并刷新后再试',
+    bgNeedYouTubeTab: '请先打开 YouTube 或 Twitch 直播／视频标签页，并刷新后再试',
     bgTakenOver: '已在其他标签页启动翻译',
     bgWarn80: '今日额度已达 80%，接近上限后将自动停止翻译。',
     bgQuotaStoppedDefault: '已达 API 额度上限，已自动停止翻译以避免额外费用',
@@ -393,7 +407,7 @@ const UI_MESSAGES = Object.freeze({
     badgeStoppedLimit: 'Quota Stopped',
     btnStart: '▶ Start',
     btnStop: '■ Stop',
-    btnNeedYouTube: 'Switch to a YouTube Tab First',
+    btnNeedYouTube: 'Switch to a YouTube or Twitch Tab First',
     labelDailyUsage: 'Today Usage',
     usageFreeSummary: '{mins} / {maxMin} min | {reqs} / {maxReq} reqs',
     usageBudgetSummary: '${cost} / ${maxUsd} USD ({pct}%)',
@@ -420,6 +434,9 @@ const UI_MESSAGES = Object.freeze({
     optMedium: 'Medium',
     optLarge: 'Large',
     labelOpacity: 'Background Opacity ({pct}%)',
+    labelVoiceFocus: 'Center Voice Focus (reduce stereo game audio / side NPCs)',
+    labelVadThreshold: 'Voice Gate Threshold ({val} — higher filters quieter game audio)',
+    hintVoiceFocus: 'Applies live while watching; affects recognition only without changing video playback audio.',
     secApiAndModel: 'API & Translation Model',
     labelSpeechKey: '1. Speech-to-Text Key (Gemini Live Transcribe)',
     labelSttProvider: '1. Speech Recognition Engine',
@@ -463,7 +480,7 @@ const UI_MESSAGES = Object.freeze({
     msgTestingTranslator: 'Testing translation model…',
     msgTestSuccess: 'Connection test succeeded',
     msgTestFailed: 'Connection test failed',
-    msgStarted: 'Translation started — subtitles will appear on the YouTube player',
+    msgStarted: 'Translation started — subtitles will appear on the video player',
     msgStopped: 'Translation stopped',
     msgResetDone: 'Daily local usage count reset',
     msgUnlocked: 'Quota lock cleared',
@@ -475,13 +492,14 @@ const UI_MESSAGES = Object.freeze({
     overlayTranslating: 'Translating…',
     overlayListening: ' (Listening…)',
     overlayStartedBanner: 'Live subtitle translation started (auto language detection)',
-    overlayNoVideo: 'No playing YouTube video found on this page',
+    overlayNoVideo: 'No playing video found on this page',
+    overlayAdPaused: 'Ad detected — translation will resume automatically after the ad',
     overlayCaptureFailed: 'Audio capture failed: {err}',
-    overlayNavStopped: 'Video changed — translation stopped automatically to save quota',
+    overlayNavStopped: 'Video or channel changed — translation stopped automatically to save quota',
     bgNeedGeminiKey: 'Please enter a Gemini API Key (required for live speech recognition)',
     bgNeedProviderKey: 'Please enter your {provider} translation API Key',
     bgNeedBaseUrl: 'Please enter a custom Base URL (e.g. https://api.deepseek.com/v1)',
-    bgNeedYouTubeTab: 'Open a YouTube livestream/video tab and refresh before starting',
+    bgNeedYouTubeTab: 'Open a YouTube or Twitch livestream/video tab and refresh before starting',
     bgTakenOver: 'Translation started on another tab',
     bgWarn80: 'Daily quota reached 80%. Translation will auto-stop at 100%.',
     bgQuotaStoppedDefault: 'API quota/limit reached. Stopped automatically to avoid extra charges.',
@@ -502,7 +520,7 @@ const UI_MESSAGES = Object.freeze({
     badgeStoppedLimit: '上限停止',
     btnStart: '▶ 開始',
     btnStop: '■ 停止',
-    btnNeedYouTube: 'YouTubeタブを開いてください',
+    btnNeedYouTube: 'YouTube・Twitchタブを開いてください',
     labelDailyUsage: '本日の使用量',
     usageFreeSummary: '{mins} / {maxMin} 分｜{reqs} / {maxReq} 回',
     usageBudgetSummary: '${cost} / ${maxUsd} USD ({pct}%)',
@@ -529,6 +547,9 @@ const UI_MESSAGES = Object.freeze({
     optMedium: '中',
     optLarge: '大',
     labelOpacity: '背景の不透明度（{pct}%）',
+    labelVoiceFocus: 'センター音声強調（ゲームのステレオ背景・横方向のNPC音声を低減）',
+    labelVadThreshold: '音声検出しきい値（{val}・高いほど小さいゲーム音を除外）',
+    hintVoiceFocus: '視聴中の切替・変更が即時反映されます。認識用音声のみ処理し再生音は変わりません。',
     secApiAndModel: 'API・翻訳モデル設定',
     labelSpeechKey: '① 音声認識キー（Gemini Live Transcribe）',
     labelSttProvider: '① 音声認識エンジン',
@@ -572,7 +593,7 @@ const UI_MESSAGES = Object.freeze({
     msgTestingTranslator: '翻訳モデルの接続を確認中…',
     msgTestSuccess: '接続テスト成功',
     msgTestFailed: '接続テスト失敗',
-    msgStarted: '翻訳を開始しました。YouTubeプレーヤー上に字幕が表示されます',
+    msgStarted: '翻訳を開始しました。プレーヤー上に字幕が表示されます',
     msgStopped: '翻訳を停止しました',
     msgResetDone: '本日のローカル使用量カウントをリセットしました',
     msgUnlocked: '上限ロックを解除しました',
@@ -584,13 +605,14 @@ const UI_MESSAGES = Object.freeze({
     overlayTranslating: '翻訳中…',
     overlayListening: '（認識中…）',
     overlayStartedBanner: 'ライブ翻訳字幕を開始しました（言語自動検出）',
-    overlayNoVideo: '再生中の YouTube 動画が見つかりません',
+    overlayNoVideo: '再生中の動画が見つかりません',
+    overlayAdPaused: '広告再生中です。終了後に自動で翻訳を再開します',
     overlayCaptureFailed: '音声取得に失敗しました：{err}',
-    overlayNavStopped: '動画が切り替わったため、節約のため自動停止しました',
+    overlayNavStopped: '動画またはチャンネルが切り替わったため、節約のため自動停止しました',
     bgNeedGeminiKey: '音声認識用の Gemini API キーを入力してください',
     bgNeedProviderKey: '{provider} の翻訳 API キーを入力してください',
     bgNeedBaseUrl: 'カスタム Base URL を入力してください（例：https://api.deepseek.com/v1）',
-    bgNeedYouTubeTab: 'YouTube のライブ／動画タブを開き、再読み込みしてから開始してください',
+    bgNeedYouTubeTab: 'YouTube または Twitch のライブ／動画タブを開き、再読み込みしてから開始してください',
     bgTakenOver: '別のタブで翻訳が開始されました',
     bgWarn80: '本日の使用量が 80% に達しました。100% で自動停止します。',
     bgQuotaStoppedDefault: 'API 上限に達したため、追加課金を防ぐため自動停止しました',
@@ -611,7 +633,7 @@ const UI_MESSAGES = Object.freeze({
     badgeStoppedLimit: '한도 도달 중지',
     btnStart: '▶ 시작',
     btnStop: '■ 중지',
-    btnNeedYouTube: 'YouTube 탭으로 먼저 이동하세요',
+    btnNeedYouTube: 'YouTube 또는 Twitch 탭으로 먼저 이동하세요',
     labelDailyUsage: '오늘 사용량',
     usageFreeSummary: '{mins} / {maxMin}분 | {reqs} / {maxReq}회',
     usageBudgetSummary: '${cost} / ${maxUsd} USD ({pct}%)',
@@ -638,6 +660,9 @@ const UI_MESSAGES = Object.freeze({
     optMedium: '보통',
     optLarge: '크게',
     labelOpacity: '배경 불투명도 ({pct}%)',
+    labelVoiceFocus: '중앙 음성 강조 (스테레오 게임 배경음·측면 NPC 음성 감소)',
+    labelVadThreshold: '음성 감지 임계값 ({val} · 높을수록 작은 게임음 차단)',
+    hintVoiceFocus: '시청 중 변경 시 즉시 적용됩니다. 인식 오디오만 처리하며 원본 재생 소리는 바뀌지 않습니다.',
     secApiAndModel: 'API 및 번역 모델 설정',
     labelSpeechKey: '① 음성 인식 키 (Gemini Live Transcribe)',
     labelSttProvider: '① 음성 인식 엔진',
@@ -681,7 +706,7 @@ const UI_MESSAGES = Object.freeze({
     msgTestingTranslator: '번역 모델 연결 테스트 중…',
     msgTestSuccess: '연결 테스트 성공',
     msgTestFailed: '연결 테스트 실패',
-    msgStarted: '번역이 시작되었습니다. YouTube 플레이어에 자막이 표시됩니다.',
+    msgStarted: '번역이 시작되었습니다. 플레이어에 자막이 표시됩니다.',
     msgStopped: '번역이 중지되었습니다',
     msgResetDone: '오늘 로컬 사용량이 초기화되었습니다',
     msgUnlocked: '한도 잠금이 해제되었습니다',
@@ -693,13 +718,14 @@ const UI_MESSAGES = Object.freeze({
     overlayTranslating: '번역 중…',
     overlayListening: ' (인식 중…)',
     overlayStartedBanner: '실시간 번역 자막이 시작되었습니다 (언어 자동 감지)',
-    overlayNoVideo: '현재 페이지에서 재생 중인 YouTube 동영상을 찾을 수 없습니다',
+    overlayNoVideo: '현재 페이지에서 재생 중인 동영상을 찾을 수 없습니다',
+    overlayAdPaused: '광고 재생 중입니다. 광고 종료 후 자동으로 번역이 재개됩니다',
     overlayCaptureFailed: '오디오 캡처 실패: {err}',
-    overlayNavStopped: '동영상이 변경되어 한도 절약을 위해 자동 중지되었습니다',
+    overlayNavStopped: '동영상 또는 채널이 변경되어 한도 절약을 위해 자동 중지되었습니다',
     bgNeedGeminiKey: '실시간 음성 인식을 위해 Gemini API 키를 먼저 입력하세요',
     bgNeedProviderKey: '{provider} 번역 API 키를 먼저 입력하세요',
     bgNeedBaseUrl: '사용자 지정 Base URL을 먼저 입력하세요 (예: https://api.deepseek.com/v1)',
-    bgNeedYouTubeTab: 'YouTube 라이브/동영상 탭을 열고 새로고침한 뒤 다시 시도하세요',
+    bgNeedYouTubeTab: 'YouTube 또는 Twitch 라이브/동영상 탭을 열고 새로고침한 뒤 다시 시도하세요',
     bgTakenOver: '다른 탭에서 번역이 시작되었습니다',
     bgWarn80: '오늘 한도의 80%에 도달했습니다. 100% 도달 시 자동 중지됩니다.',
     bgQuotaStoppedDefault: 'API 한도에 도달하여 추가 요금 방지를 위해 자동 중지되었습니다',
@@ -911,6 +937,55 @@ function computeRms(float32Samples) {
   return Math.sqrt(sumSq / float32Samples.length);
 }
 
+function clampRmsThreshold(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return AUDIO_CONFIG.RMS_THRESHOLD;
+  return Math.max(AUDIO_CONFIG.MIN_RMS_THRESHOLD, Math.min(AUDIO_CONFIG.MAX_RMS_THRESHOLD, num));
+}
+
+function extractCenterVoice(
+  left,
+  right,
+  { enabled = false, strength = AUDIO_CONFIG.CENTER_VOICE_STRENGTH } = {},
+) {
+  if (!left || left.length === 0) return left || new Float32Array(0);
+  if (!right || right.length !== left.length) return left;
+
+  const len = left.length;
+  const out = new Float32Array(len);
+
+  if (!enabled) {
+    for (let i = 0; i < len; i++) {
+      out[i] = (left[i] + right[i]) * 0.5;
+    }
+    return out;
+  }
+
+  let midSq = 0;
+  let sideSq = 0;
+  for (let i = 0; i < len; i++) {
+    const mid = (left[i] + right[i]) * 0.5;
+    const side = (left[i] - right[i]) * 0.5;
+    out[i] = mid;
+    midSq += mid * mid;
+    sideSq += side * side;
+  }
+
+  const midRms = Math.sqrt(midSq / len);
+  if (midRms === 0) {
+    out.fill(0);
+    return out;
+  }
+  const sideRms = Math.sqrt(sideSq / len);
+  const gain = midRms / (midRms + sideRms * strength);
+  if (gain < 0.9999) {
+    for (let i = 0; i < len; i++) {
+      out[i] *= gain;
+    }
+  }
+  return out;
+}
+
 function createChunker(samplesPerChunk = AUDIO_CONFIG.SAMPLES_PER_CHUNK) {
   let pending = new Int16Array(0);
 
@@ -965,7 +1040,7 @@ function createRingBuffer(maxChunks = Math.floor(AUDIO_CONFIG.RING_BUFFER_MS / A
 }
 
 function createHybridVad(options = {}) {
-  const rmsThreshold = options.rmsThreshold ?? AUDIO_CONFIG.RMS_THRESHOLD;
+  let rmsThreshold = clampRmsThreshold(options.rmsThreshold ?? AUDIO_CONFIG.RMS_THRESHOLD);
   const chunkMs = options.chunkMs ?? AUDIO_CONFIG.CHUNK_MS;
   const silenceEndMs = options.silenceEndMs ?? AUDIO_CONFIG.SILENCE_END_MS;
   const silencePauseMs = options.silencePauseMs ?? AUDIO_CONFIG.SILENCE_PAUSE_MS;
@@ -1001,6 +1076,12 @@ function createHybridVad(options = {}) {
 
       return { sendAudio: !paused, sendStreamEnd: false, paused };
     },
+    setRmsThreshold(next) {
+      rmsThreshold = clampRmsThreshold(next);
+    },
+    getRmsThreshold() {
+      return rmsThreshold;
+    },
     reset() {
       silenceMs = 0;
       heardSpeech = false;
@@ -1010,8 +1091,204 @@ function createHybridVad(options = {}) {
   };
 }
 
+  // ===== shared/site-adapter.js =====
+const TWITCH_CONTAINER_SELECTORS = [
+  '.video-player__container--theatre',
+  '.video-player__container',
+  '[data-a-target="video-player"]',
+  '.persistent-player',
+  '.video-player',
+];
+
+const TWITCH_VIDEO_SELECTORS = [
+  '.video-player__container--theatre video',
+  '[data-a-target="video-player"] video',
+  '.video-player__container video',
+  '.persistent-player video',
+  '.video-player video',
+  'video',
+];
+
+const TWITCH_AD_SELECTORS = [
+  '[data-a-target="video-ad-label"]',
+  '[data-a-target="video-ad-countdown"]',
+  '[data-test-selector="ad-banner-default-text"]',
+];
+
+function detectSite(urlString) {
+  if (typeof urlString !== 'string' || !urlString.trim()) return null;
+  let parsed;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.hostname === 'www.youtube.com') return 'youtube';
+  if (parsed.hostname === 'www.twitch.tv') return 'twitch';
+  return null;
+}
+
+function isSupportedSiteUrl(urlString) {
+  return detectSite(urlString) !== null;
+}
+
+function getNavigationKey(urlString, site = detectSite(urlString)) {
+  if (typeof urlString !== 'string' || !urlString.trim()) return '';
+  let parsed;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    return '';
+  }
+  const normalizedPath = (parsed.pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  if (site === 'twitch') {
+    return normalizedPath;
+  }
+  if (site === 'youtube') {
+    const videoId = parsed.searchParams.get('v') || '';
+    return videoId ? `${normalizedPath}?v=${videoId}` : normalizedPath;
+  }
+  return normalizedPath;
+}
+
+function isElementVisibleForSite(el) {
+  if (!el || el.isConnected === false || el.hidden === true) return false;
+  if (el.style?.display === 'none' || el.style?.visibility === 'hidden') return false;
+  if (typeof globalThis.getComputedStyle === 'function') {
+    try {
+      const cs = globalThis.getComputedStyle(el);
+      if (cs?.display === 'none' || cs?.visibility === 'hidden' || cs?.opacity === '0') {
+        return false;
+      }
+    } catch {
+      // ignore fake elements in tests
+    }
+  }
+  const rect = typeof el.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+  const width = rect ? rect.width : Number(el.clientWidth);
+  const height = rect ? rect.height : Number(el.clientHeight);
+  if (Number.isFinite(width) && Number.isFinite(height) && (width <= 0 || height <= 0)) {
+    return false;
+  }
+  return true;
+}
+
+function getElementAreaForSite(el) {
+  const rect = typeof el?.getBoundingClientRect === 'function' ? el.getBoundingClientRect() : null;
+  const width = rect ? rect.width : Number(el?.clientWidth) || 0;
+  const height = rect ? rect.height : Number(el?.clientHeight) || 0;
+  return Math.max(0, width) * Math.max(0, height);
+}
+
+function pickBestTwitchVideo(candidates, { visibleOnly = false } = {}) {
+  const unique = [];
+  for (const v of candidates) {
+    if (v && !unique.includes(v)) unique.push(v);
+  }
+  const visible = unique.filter(isElementVisibleForSite);
+  const pool = visibleOnly
+    ? visible
+    : (visible.length > 0 ? visible : unique.filter((v) => v.isConnected !== false));
+  if (pool.length === 0) return null;
+
+  let best = pool[0];
+  let bestPlaying = !best.paused && !best.ended;
+  let bestArea = getElementAreaForSite(best);
+
+  for (let i = 1; i < pool.length; i++) {
+    const item = pool[i];
+    const playing = !item.paused && !item.ended;
+    const area = getElementAreaForSite(item);
+    if ((playing && !bestPlaying) || (playing === bestPlaying && area > bestArea)) {
+      best = item;
+      bestPlaying = playing;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+function findPrimaryVideo(doc, site) {
+  if (!doc) return null;
+  if (site === 'twitch') {
+    const selectorLists = TWITCH_VIDEO_SELECTORS.map((selector) => (
+      typeof doc.querySelectorAll === 'function'
+        ? Array.from(doc.querySelectorAll(selector))
+        : (doc.querySelector?.(selector) ? [doc.querySelector(selector)] : [])
+    ));
+    // 第一輪：僅從可見元素挑選，避免高優先序容器內殘留的隱藏 <video> 截胡真正播放中的主影片
+    for (const list of selectorLists) {
+      const chosen = pickBestTwitchVideo(list, { visibleOnly: true });
+      if (chosen) return chosen;
+    }
+    // 第二輪：若全頁皆無可見尺寸資訊，退回任意仍連線中的 <video>
+    for (const list of selectorLists) {
+      const chosen = pickBestTwitchVideo(list, { visibleOnly: false });
+      if (chosen) return chosen;
+    }
+    return null;
+  }
+  return doc.querySelector?.('#movie_player video') || doc.querySelector?.('video') || null;
+}
+
+function findPlayerContainer(doc, site, video = null) {
+  if (!doc) return null;
+  const fsEl = doc.fullscreenElement || null;
+  if (fsEl && (!video || typeof fsEl.contains !== 'function' || fsEl.contains(video))) {
+    return fsEl;
+  }
+
+  if (site === 'twitch') {
+    if (video && typeof video.closest === 'function') {
+      for (const selector of TWITCH_CONTAINER_SELECTORS) {
+        const hit = video.closest(selector);
+        if (hit) return hit;
+      }
+    }
+    for (const selector of TWITCH_CONTAINER_SELECTORS) {
+      const hit = doc.querySelector?.(selector);
+      if (hit) return hit;
+    }
+    return doc.body || null;
+  }
+
+  if (video && typeof video.closest === 'function') {
+    const ytHost = video.closest('#movie_player');
+    if (ytHost) return ytHost;
+  }
+  return doc.querySelector?.('#movie_player') || doc.body || null;
+}
+
+function isAdPlaying(doc, site, playerContainer = null) {
+  if (site !== 'twitch') return false;
+  const scope = playerContainer || doc;
+  if (!scope) return false;
+
+  for (const selector of TWITCH_AD_SELECTORS) {
+    const nodes = typeof scope.querySelectorAll === 'function'
+      ? Array.from(scope.querySelectorAll(selector))
+      : (scope.querySelector?.(selector) ? [scope.querySelector(selector)] : []);
+    for (const node of nodes) {
+      if (isElementVisibleForSite(node)) return true;
+    }
+  }
+  return false;
+}
+
   // ===== content/audio-capture.js =====
 const mediaElementBindings = new WeakMap();
+
+function toFloat32View(payload) {
+  if (!payload || !ArrayBuffer.isView(payload) || payload.BYTES_PER_ELEMENT !== 4) {
+    return null;
+  }
+  return new Float32Array(
+    payload.buffer,
+    payload.byteOffset,
+    Math.floor(payload.byteLength / 4),
+  );
+}
 
 function createVideoAudioCapture({
   AudioContextImpl = globalThis.AudioContext || globalThis.webkitAudioContext,
@@ -1023,21 +1300,35 @@ function createVideoAudioCapture({
 }) {
   let active = false;
   let paused = false;
+  let startSeq = 0;
   let currentBinding = null;
+  let highpassNode = null;
   let processorNode = null;
   let muteSinkGain = null;
   let resampler = null;
   let lastVadPaused = false;
+  let voiceFocusMode = false;
+  let vadRmsThreshold = AUDIO_CONFIG.RMS_THRESHOLD;
 
   const chunker = createChunker(AUDIO_CONFIG.SAMPLES_PER_CHUNK);
-  let vad = createHybridVad();
+  let vad = createHybridVad({ rmsThreshold: vadRmsThreshold });
 
-  function handleFloatSamples(samples, sourceSampleRate) {
-    if (!active || paused) return;
+  function syncHighpassFrequency() {
+    if (highpassNode?.frequency) {
+      highpassNode.frequency.value = voiceFocusMode ? AUDIO_CONFIG.HIGHPASS_HZ : 10;
+    }
+  }
+
+  function handleFloatChannels(leftSamples, rightSamples, sourceSampleRate) {
+    if (!active || paused || !leftSamples || leftSamples.length === 0) return;
     if (!resampler) {
       resampler = createResampler(sourceSampleRate, AUDIO_CONFIG.TARGET_SAMPLE_RATE);
     }
-    const pcm16 = resampler.push(samples);
+    const monoSamples = extractCenterVoice(leftSamples, rightSamples, {
+      enabled: voiceFocusMode,
+      strength: AUDIO_CONFIG.CENTER_VOICE_STRENGTH,
+    });
+    const pcm16 = resampler.push(monoSamples);
     const chunks = chunker.push(pcm16);
 
     for (const chunk of chunks) {
@@ -1064,12 +1355,21 @@ function createVideoAudioCapture({
   }
 
   function disconnectProcessor() {
-    if (processorNode && currentBinding?.sourceNode) {
+    const captureUpstream = highpassNode || processorNode;
+    if (captureUpstream && currentBinding?.sourceNode) {
       try {
-        currentBinding.sourceNode.disconnect(processorNode);
+        currentBinding.sourceNode.disconnect(captureUpstream);
       } catch {
         // ignore if already disconnected
       }
+    }
+    if (highpassNode) {
+      try {
+        highpassNode.disconnect();
+      } catch {
+        // ignore
+      }
+      highpassNode = null;
     }
     if (processorNode) {
       if (processorNode.port) {
@@ -1095,18 +1395,46 @@ function createVideoAudioCapture({
     }
   }
 
+  function connectCaptureChain(audioCtx, sourceNode, node) {
+    // 僅在送往 STT 的擷取支路串接可切換高通濾波器，絕不影響接回喇叭的原音
+    if (typeof audioCtx.createBiquadFilter === 'function') {
+      highpassNode = audioCtx.createBiquadFilter();
+      highpassNode.type = 'highpass';
+      syncHighpassFrequency();
+      sourceNode.connect(highpassNode);
+      highpassNode.connect(node);
+    } else {
+      sourceNode.connect(node);
+    }
+    // 透過靜音 GainNode 接至 destination 確保處理節點持續被音訊圖拉取且不重疊原音
+    muteSinkGain = audioCtx.createGain();
+    muteSinkGain.gain.value = 0;
+    node.connect(muteSinkGain);
+    muteSinkGain.connect(audioCtx.destination);
+  }
+
   return {
     async start(videoElement, startOptions = {}) {
-      if (!videoElement) throw new Error('找不到 YouTube 影片元素');
+      if (!videoElement) throw new Error('找不到影片元素');
       if (!AudioContextImpl) throw new Error('瀏覽器不支援 Web Audio API');
 
+      const seq = ++startSeq;
       disconnectProcessor();
       chunker.reset();
-      vad = createHybridVad(
-        Number.isFinite(startOptions.silenceEndMs)
+
+      if (typeof startOptions.voiceFocusMode === 'boolean') {
+        voiceFocusMode = startOptions.voiceFocusMode;
+      }
+      if (startOptions.vadRmsThreshold !== undefined) {
+        vadRmsThreshold = clampRmsThreshold(startOptions.vadRmsThreshold);
+      }
+
+      vad = createHybridVad({
+        rmsThreshold: vadRmsThreshold,
+        ...(Number.isFinite(startOptions.silenceEndMs)
           ? { silenceEndMs: startOptions.silenceEndMs }
-          : undefined,
-      );
+          : {}),
+      });
       resampler = null;
       lastVadPaused = false;
       paused = false;
@@ -1126,6 +1454,10 @@ function createVideoAudioCapture({
       resampler = createResampler(audioCtx.sampleRate, AUDIO_CONFIG.TARGET_SAMPLE_RATE);
       if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
         await audioCtx.resume();
+        if (seq !== startSeq) {
+          disconnectProcessor();
+          return;
+        }
       }
 
       let useWorklet = false;
@@ -1135,48 +1467,68 @@ function createVideoAudioCapture({
             await audioCtx.audioWorklet.addModule(workletUrl);
             binding.workletLoaded = true;
           }
-          const workletNode = new AudioWorkletNodeImpl(audioCtx, 'lbs-pcm-processor');
+          if (seq !== startSeq) {
+            disconnectProcessor();
+            return;
+          }
+          const workletNode = new AudioWorkletNodeImpl(audioCtx, 'lbs-pcm-processor', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            channelCount: 2,
+          });
           workletNode.port.onmessage = (ev) => {
             const payload = ev?.data;
-            if (payload && ArrayBuffer.isView(payload) && payload.BYTES_PER_ELEMENT === 4) {
-              const view = new Float32Array(
-                payload.buffer,
-                payload.byteOffset,
-                Math.floor(payload.byteLength / 4),
-              );
-              handleFloatSamples(view, audioCtx.sampleRate);
+            if (!payload) return;
+            const monoView = toFloat32View(payload);
+            if (monoView) {
+              handleFloatChannels(monoView, null, audioCtx.sampleRate);
+              return;
+            }
+            const leftView = toFloat32View(payload.left);
+            if (leftView) {
+              const rightView = toFloat32View(payload.right);
+              handleFloatChannels(leftView, rightView, audioCtx.sampleRate);
             }
           };
-          // 透過靜音 GainNode 接至 destination 確保 AudioWorklet 持續被音訊圖拉取且不重疊原音
-          muteSinkGain = audioCtx.createGain();
-          muteSinkGain.gain.value = 0;
-          sourceNode.connect(workletNode);
-          workletNode.connect(muteSinkGain);
-          muteSinkGain.connect(audioCtx.destination);
+          connectCaptureChain(audioCtx, sourceNode, workletNode);
           processorNode = workletNode;
           useWorklet = true;
         } catch {
           disconnectProcessor();
+          if (seq !== startSeq) return;
           useWorklet = false;
         }
       }
 
+      if (seq !== startSeq) {
+        disconnectProcessor();
+        return;
+      }
+
       if (!useWorklet) {
-        const scriptNode = audioCtx.createScriptProcessor(4096, 1, 1);
+        const scriptNode = audioCtx.createScriptProcessor(4096, 2, 1);
         scriptNode.onaudioprocess = (ev) => {
-          const inputData = ev.inputBuffer.getChannelData(0);
-          handleFloatSamples(inputData, audioCtx.sampleRate);
+          const buf = ev.inputBuffer;
+          const leftData = buf.getChannelData(0);
+          const rightData = Number(buf.numberOfChannels) >= 2 ? buf.getChannelData(1) : null;
+          handleFloatChannels(leftData, rightData, audioCtx.sampleRate);
         };
-        // 透過靜音 GainNode 接至 destination 確保 ScriptProcessorNode 持續觸發且不重疊原音
-        muteSinkGain = audioCtx.createGain();
-        muteSinkGain.gain.value = 0;
-        sourceNode.connect(scriptNode);
-        scriptNode.connect(muteSinkGain);
-        muteSinkGain.connect(audioCtx.destination);
+        connectCaptureChain(audioCtx, sourceNode, scriptNode);
         processorNode = scriptNode;
       }
 
       active = true;
+    },
+
+    updateAudioFilter(nextFilter = {}) {
+      if (typeof nextFilter.voiceFocusMode === 'boolean') {
+        voiceFocusMode = nextFilter.voiceFocusMode;
+        syncHighpassFrequency();
+      }
+      if (nextFilter.vadRmsThreshold !== undefined) {
+        vadRmsThreshold = clampRmsThreshold(nextFilter.vadRmsThreshold);
+        vad.setRmsThreshold(vadRmsThreshold);
+      }
     },
 
     pause() {
@@ -1194,6 +1546,7 @@ function createVideoAudioCapture({
     },
 
     stop() {
+      startSeq += 1;
       active = false;
       paused = false;
       chunker.reset();
@@ -1212,7 +1565,7 @@ const FONT_SCALE = {
 };
 
 function createSubtitleOverlay(playerContainer) {
-  const host = playerContainer || document.body;
+  let host = playerContainer || document.body;
   const existing = host.querySelector('#lbs-subtitle-root');
   if (existing) existing.remove();
 
@@ -1311,9 +1664,26 @@ function createSubtitleOverlay(playerContainer) {
   root.appendChild(banner);
   root.appendChild(box);
 
-  if (getComputedStyle(host).position === 'static') {
-    host.style.position = 'relative';
+  function ensureHostPositioned(targetHost) {
+    if (!targetHost) return;
+    if (getComputedStyle(targetHost).position === 'static') {
+      targetHost.style.position = 'relative';
+    }
   }
+
+  function clampBottom() {
+    const hostHeight = Number(host?.clientHeight) || 0;
+    if (hostHeight <= 0) return;
+    const currentBottom = parseFloat(root.style.bottom) || 72;
+    const maxBottom = Math.max(24, hostHeight - 80);
+    const clamped = Math.max(24, Math.min(maxBottom, currentBottom));
+    const nextBottom = `${clamped}px`;
+    if (root.style.bottom !== nextBottom) {
+      root.style.bottom = nextBottom;
+    }
+  }
+
+  ensureHostPositioned(host);
   host.appendChild(root);
 
   // 垂直拖曳定位
@@ -1324,7 +1694,8 @@ function createSubtitleOverlay(playerContainer) {
   const onMouseMove = (e) => {
     if (!dragging) return;
     const deltaY = dragStartY - e.clientY;
-    const nextBottom = Math.max(24, Math.min(host.clientHeight - 80, startBottom + deltaY));
+    const maxBottom = Math.max(24, (Number(host?.clientHeight) || 200) - 80);
+    const nextBottom = Math.max(24, Math.min(maxBottom, startBottom + deltaY));
     root.style.bottom = `${nextBottom}px`;
   };
   const onMouseUp = () => {
@@ -1511,12 +1882,243 @@ function createSubtitleOverlay(playerContainer) {
       render();
     },
 
+    attachTo(nextContainer) {
+      const target = nextContainer || document.body;
+      if (!target) return;
+      if (target !== host || !target.contains(root)) {
+        ensureHostPositioned(target);
+        target.appendChild(root);
+        host = target;
+      }
+      clampBottom();
+    },
+
     destroy() {
       if (fadeTimer) clearTimeout(fadeTimer);
       if (bannerTimer) clearTimeout(bannerTimer);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
       root.remove();
+    },
+  };
+}
+
+  // ===== content/player-guard.js =====
+const GUARD_LONG_AD_DISCONNECT_MS = 30_000;
+const GUARD_MISSING_VIDEO_GRACE_MS = 15_000;
+const GUARD_RESUME_TIMEOUT_MS = 10_000;
+
+function createPlayerSessionGuard({
+  getSite,
+  getHref,
+  getDocument,
+  getActiveVideo,
+  setActiveVideo,
+  isUserWantedActive,
+  isSessionActive,
+  isWsPausedInBackground,
+  setWsPausedInBackground,
+  hasPort,
+  isTabHidden,
+  onAttachOverlay,
+  onShowBanner,
+  onPauseAudio,
+  onSyncPauseState,
+  onRebindVideo,
+  onDisconnectForLongAd,
+  onRequestResumeFromBackground,
+  onNavStop,
+  onMissingVideoTimeout,
+  now = () => Date.now(),
+  setTimer = (fn, ms) => setTimeout(fn, ms),
+  clearTimer = (id) => clearTimeout(id),
+}) {
+  let sessionNavKey = '';
+  let adPaused = false;
+  let adDisconnectTimer = null;
+  let resumeTimeoutTimer = null;
+  let missingVideoSince = null;
+  let rebindInFlight = false;
+  let resumeInFlight = false;
+
+  function clearAdDisconnectTimer() {
+    if (adDisconnectTimer !== null) {
+      clearTimer(adDisconnectTimer);
+      adDisconnectTimer = null;
+    }
+  }
+
+  function clearResumeTimeoutTimer() {
+    if (resumeTimeoutTimer !== null) {
+      clearTimer(resumeTimeoutTimer);
+      resumeTimeoutTimer = null;
+    }
+  }
+
+  function armResumeInFlight() {
+    resumeInFlight = true;
+    clearResumeTimeoutTimer();
+    resumeTimeoutTimer = setTimer(() => {
+      resumeTimeoutTimer = null;
+      resumeInFlight = false;
+    }, GUARD_RESUME_TIMEOUT_MS);
+  }
+
+  function enterAdPaused() {
+    if (!adPaused) {
+      adPaused = true;
+      onPauseAudio?.();
+      onShowBanner?.('overlayAdPaused', 'info');
+    }
+    if (adDisconnectTimer === null && !isWsPausedInBackground?.()) {
+      adDisconnectTimer = setTimer(() => {
+        adDisconnectTimer = null;
+        if (adPaused && isUserWantedActive?.() && !isWsPausedInBackground?.()) {
+          setWsPausedInBackground?.(true);
+          onDisconnectForLongAd?.();
+        }
+      }, GUARD_LONG_AD_DISCONNECT_MS);
+    }
+  }
+
+  return {
+    beginSession() {
+      const site = getSite?.() || null;
+      const doc = getDocument?.();
+      sessionNavKey = getNavigationKey(getHref?.() || '', site);
+      missingVideoSince = null;
+      resumeInFlight = false;
+      clearResumeTimeoutTimer();
+
+      const video = findPrimaryVideo(doc, site);
+      const player = findPlayerContainer(doc, site, video);
+      if (player) onAttachOverlay?.(player);
+
+      if (isAdPlaying(doc, site, player)) {
+        enterAdPaused();
+        return { deferredForAd: true, player, video };
+      }
+
+      adPaused = false;
+      clearAdDisconnectTimer();
+      return { deferredForAd: false, player, video };
+    },
+
+    async reconcile() {
+      if (!isUserWantedActive?.() && !isSessionActive?.()) return;
+
+      const site = getSite?.() || null;
+      const doc = getDocument?.();
+      const href = getHref?.() || '';
+
+      // 步驟 A：Twitch SPA 換頁自動停機（同頻道 query/hash 變動不誤停）
+      if (site === 'twitch' && sessionNavKey) {
+        const nextNavKey = getNavigationKey(href, site);
+        if (nextNavKey && nextNavKey !== sessionNavKey) {
+          this.stop();
+          onNavStop?.();
+          return;
+        }
+      }
+
+      // 步驟 B：同步劇院／全螢幕／標準播放器容器
+      const currentActiveVideo = getActiveVideo?.() || null;
+      const candidateVideo = findPrimaryVideo(doc, site);
+      const player = findPlayerContainer(doc, site, candidateVideo || currentActiveVideo);
+      if (player) onAttachOverlay?.(player);
+
+      // 步驟 C：Twitch 廣告暫停與長廣告休眠保護
+      if (isAdPlaying(doc, site, player)) {
+        missingVideoSince = null;
+        enterAdPaused();
+        return;
+      }
+
+      const wasAdPaused = adPaused;
+      if (adPaused) {
+        adPaused = false;
+        clearAdDisconnectTimer();
+      }
+
+      // 步驟 D：<video> 遺失寬限期與自動重綁／續翻
+      if (!candidateVideo) {
+        onPauseAudio?.();
+        if (missingVideoSince === null) {
+          missingVideoSince = now();
+          return;
+        }
+        if (now() - missingVideoSince >= GUARD_MISSING_VIDEO_GRACE_MS) {
+          this.stop();
+          onMissingVideoTimeout?.();
+        }
+        return;
+      }
+      missingVideoSince = null;
+
+      // 正在等待背景回應 START_SESSION 時，禁止繞過鎖搶先重綁或重複發送恢復請求
+      if (resumeInFlight) return;
+
+      // 若背景因長廣告或背景分頁休眠／斷線，於前景有聲播放時觸發防重入重連
+      // 不提前清除 wsPausedInBackground，待收到新 START_SESSION 時才重置以防中途 SW 斷線誤停
+      if ((isWsPausedInBackground?.() || !hasPort?.()) && !isTabHidden?.()) {
+        if (!candidateVideo.paused && !candidateVideo.ended && !candidateVideo.muted) {
+          armResumeInFlight();
+          onRequestResumeFromBackground?.();
+        }
+        return;
+      }
+
+      const needsRebind =
+        candidateVideo !== currentActiveVideo ||
+        Boolean(currentActiveVideo && currentActiveVideo.isConnected === false);
+
+      if (needsRebind) {
+        if (rebindInFlight) return;
+        rebindInFlight = true;
+        try {
+          const ok = await onRebindVideo?.(candidateVideo);
+          if (ok !== false && (isUserWantedActive?.() || isSessionActive?.())) {
+            setActiveVideo?.(candidateVideo);
+            onSyncPauseState?.();
+          }
+        } catch {
+          // 錯誤由呼叫端 onRebindVideo 負責處置，不回填失效 activeVideo
+        } finally {
+          rebindInFlight = false;
+        }
+        return;
+      }
+
+      if (wasAdPaused) {
+        onSyncPauseState?.();
+      }
+    },
+
+    isAdPaused() {
+      return adPaused;
+    },
+
+    isResumeInFlight() {
+      return resumeInFlight;
+    },
+
+    markResumeInFlight() {
+      armResumeInFlight();
+    },
+
+    clearResumeInFlight() {
+      resumeInFlight = false;
+      clearResumeTimeoutTimer();
+    },
+
+    stop() {
+      sessionNavKey = '';
+      adPaused = false;
+      missingVideoSince = null;
+      rebindInFlight = false;
+      resumeInFlight = false;
+      clearAdDisconnectTimer();
+      clearResumeTimeoutTimer();
     },
   };
 }
@@ -1535,12 +2137,32 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
   let hiddenDisconnectTimer = null;
   let keepaliveTimer = null;
   let currentUiLang = resolveUiLanguage('auto');
+  let currentVadSilenceEndMs = undefined;
+  let currentAudioFilter = {
+    voiceFocusMode: false,
+    vadRmsThreshold: AUDIO_CONFIG.RMS_THRESHOLD,
+  };
+  let captureSeq = 0;
 
-  function ensureOverlay() {
-    const player = document.querySelector('#movie_player') || document.body;
-    if (!overlay || !player.contains(document.querySelector('#lbs-subtitle-root'))) {
-      overlay?.destroy();
+  let mutationObserver = null;
+  let reconcileDebounceTimer = null;
+  let reconcilePollTimer = null;
+  let playerObserversAttached = false;
+
+  const VIDEO_EVENTS = ['pause', 'play', 'ended', 'emptied', 'volumechange'];
+  const VIDEO_RECONCILE_EVENTS = ['playing', 'loadeddata', 'emptied'];
+
+  function getCurrentSite() {
+    return detectSite(location.href);
+  }
+
+  function ensureOverlay(playerOverride = null) {
+    const site = getCurrentSite();
+    const player = playerOverride || findPlayerContainer(document, site, activeVideo || findPrimaryVideo(document, site)) || document.body;
+    if (!overlay) {
       overlay = createSubtitleOverlay(player);
+    } else {
+      overlay.attachTo(player);
     }
     return overlay;
   }
@@ -1576,16 +2198,199 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     }
   }
 
+  function ensureAudioCapture() {
+    if (!audioCapture) {
+      audioCapture = createVideoAudioCapture({
+        workletUrl: extApi.runtime.getURL('content/pcm-worklet.js'),
+        onChunk(base64Pcm, durationSec) {
+          post({ type: MSG.AUDIO_CHUNK, data: base64Pcm, durationSec });
+        },
+        onStreamEnd() {
+          post({ type: MSG.AUDIO_STREAM_END });
+        },
+      });
+    }
+    return audioCapture;
+  }
+
+  function detachVideoListeners() {
+    if (!activeVideo) return;
+    for (const evt of VIDEO_EVENTS) {
+      activeVideo.removeEventListener(evt, syncAudioPauseState);
+    }
+    for (const evt of VIDEO_RECONCILE_EVENTS) {
+      activeVideo.removeEventListener(evt, scheduleReconcile);
+    }
+  }
+
+  function attachVideoListeners(video) {
+    if (!video) return;
+    for (const evt of VIDEO_EVENTS) {
+      video.addEventListener(evt, syncAudioPauseState);
+    }
+    for (const evt of VIDEO_RECONCILE_EVENTS) {
+      video.addEventListener(evt, scheduleReconcile);
+    }
+  }
+
+  const playerGuard = createPlayerSessionGuard({
+    getSite: getCurrentSite,
+    getHref: () => location.href,
+    getDocument: () => document,
+    getActiveVideo: () => activeVideo,
+    setActiveVideo: (video) => { activeVideo = video; },
+    isUserWantedActive: () => userWantedActive,
+    isSessionActive: () => sessionActive,
+    isWsPausedInBackground: () => wsPausedInBackground,
+    setWsPausedInBackground: (val) => { wsPausedInBackground = Boolean(val); },
+    hasPort: () => Boolean(port),
+    isTabHidden: () => Boolean(document.hidden && !document.pictureInPictureElement),
+    onAttachOverlay: (player) => {
+      if (overlay) overlay.attachTo(player);
+    },
+    onShowBanner: (key, level) => {
+      ensureOverlay().showBanner(t(currentUiLang, key), level);
+    },
+    onPauseAudio: () => {
+      audioCapture?.pause();
+    },
+    onSyncPauseState: () => {
+      syncAudioPauseState();
+    },
+    onRebindVideo: async (nextVideo) => {
+      const seq = ++captureSeq;
+      detachVideoListeners();
+      activeVideo = nextVideo;
+      attachVideoListeners(activeVideo);
+      try {
+        await ensureAudioCapture().start(activeVideo, {
+          silenceEndMs: currentVadSilenceEndMs,
+          ...currentAudioFilter,
+        });
+        if (seq !== captureSeq || !userWantedActive) {
+          return false;
+        }
+        sessionActive = true;
+        startKeepalive();
+        return true;
+      } catch (err) {
+        if (seq !== captureSeq) return false;
+        stopLocalCapture(false, true);
+        const msgText = t(currentUiLang, 'overlayCaptureFailed', { err: err?.message || '' });
+        ensureOverlay().showBanner(msgText, 'error');
+        post({ type: MSG.STOP_SESSION, reason: msgText });
+        return false;
+      }
+    },
+    onDisconnectForLongAd: () => {
+      clearKeepalive();
+      post({ type: MSG.CLIENT_PAUSED, disconnectWs: true });
+    },
+    onRequestResumeFromBackground: () => {
+      clearHiddenTimer();
+      if (!port) connectPort();
+      post({ type: MSG.CLIENT_RESUMED, resumeFromBackground: true });
+    },
+    onNavStop: () => {
+      stopLocalCapture(true, true);
+      post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayNavStopped') });
+    },
+    onMissingVideoTimeout: () => {
+      stopLocalCapture(false, true);
+      const reason = t(currentUiLang, 'overlayNoVideo');
+      ensureOverlay().showBanner(reason, 'warn');
+      post({ type: MSG.STOP_SESSION, reason });
+    },
+  });
+
+  function scheduleReconcile() {
+    if (!sessionActive && !userWantedActive) return;
+    if (reconcileDebounceTimer) return;
+    reconcileDebounceTimer = setTimeout(() => {
+      reconcileDebounceTimer = null;
+      playerGuard.reconcile();
+    }, 150);
+  }
+
+  function handleContainerChange() {
+    if (!sessionActive && !userWantedActive) return;
+    ensureOverlay();
+    scheduleReconcile();
+  }
+
+  function handlePopState() {
+    if (!sessionActive && !userWantedActive) return;
+    playerGuard.reconcile();
+  }
+
+  function startPlayerObservers() {
+    if (playerObserversAttached) return;
+    playerObserversAttached = true;
+
+    if (typeof MutationObserver === 'function' && document.body) {
+      mutationObserver = new MutationObserver((records) => {
+        const overlayRoot = document.querySelector('#lbs-subtitle-root');
+        const hasExternalMutation = records.some((rec) => {
+          const target = rec?.target;
+          return !(overlayRoot && target && overlayRoot.contains(target));
+        });
+        if (hasExternalMutation) {
+          scheduleReconcile();
+        }
+      });
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['class', 'style', 'hidden', 'data-a-target'],
+      });
+    }
+
+    document.addEventListener('fullscreenchange', handleContainerChange);
+    window.addEventListener('resize', handleContainerChange);
+    window.addEventListener('popstate', handlePopState);
+    reconcilePollTimer = setInterval(() => {
+      if (sessionActive || userWantedActive) {
+        playerGuard.reconcile();
+      }
+    }, 1000);
+  }
+
+  function stopPlayerObservers() {
+    playerObserversAttached = false;
+    if (mutationObserver) {
+      mutationObserver.disconnect();
+      mutationObserver = null;
+    }
+    if (reconcileDebounceTimer) {
+      clearTimeout(reconcileDebounceTimer);
+      reconcileDebounceTimer = null;
+    }
+    if (reconcilePollTimer) {
+      clearInterval(reconcilePollTimer);
+      reconcilePollTimer = null;
+    }
+    document.removeEventListener('fullscreenchange', handleContainerChange);
+    window.removeEventListener('resize', handleContainerChange);
+    window.removeEventListener('popstate', handlePopState);
+  }
+
   function syncAudioPauseState() {
     const inPiP = Boolean(document.pictureInPictureElement);
     const hidden = document.hidden && !inPiP;
 
+    // 廣告播放或背景重連等待 START_SESSION 期間由 playerGuard 控管，不搶先送音或重複發送恢復訊號
+    if (playerGuard.isAdPaused() || playerGuard.isResumeInFlight()) {
+      audioCapture?.pause();
+      return;
+    }
+
     // 使用者從背景切回時，即使先前 Service Worker 已休眠斷開 Port，仍自動重連恢復並保留字幕
     if (!hidden && userWantedActive && (wsPausedInBackground || !port)) {
-      const video = activeVideo || document.querySelector('#movie_player video') || document.querySelector('video');
+      const video = activeVideo?.isConnected ? activeVideo : findPrimaryVideo(document, getCurrentSite());
       if (video && !video.paused && !video.ended && !video.muted) {
         clearHiddenTimer();
-        wsPausedInBackground = false;
+        playerGuard.markResumeInFlight();
         if (!port) connectPort();
         post({ type: MSG.CLIENT_RESUMED, resumeFromBackground: true });
         return;
@@ -1614,67 +2419,81 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     }
   }
 
-  function detachVideoListeners() {
-    if (!activeVideo) return;
-    for (const evt of ['pause', 'play', 'ended', 'emptied', 'volumechange']) {
-      activeVideo.removeEventListener(evt, syncAudioPauseState);
-    }
-  }
-
   function stopLocalCapture(clearText = false, clearUserIntent = true) {
+    captureSeq += 1;
     sessionActive = false;
     if (clearUserIntent) {
       userWantedActive = false;
       wsPausedInBackground = false;
+      stopPlayerObservers();
+      playerGuard.stop();
     }
     clearKeepalive();
     clearHiddenTimer();
     detachVideoListeners();
+    activeVideo = null;
     audioCapture?.stop();
     if (clearText) overlay?.clear();
   }
 
-  async function startLocalCapture(appearance, preserveSubtitles = false, vadSilenceEndMs = undefined) {
+  async function startLocalCapture(
+    appearance,
+    preserveSubtitles = false,
+    vadSilenceEndMs = undefined,
+    audioFilter = undefined,
+  ) {
     if (appearance?.uiLang) currentUiLang = appearance.uiLang;
-    const video = document.querySelector('#movie_player video') || document.querySelector('video');
-    if (!video) {
-      ensureOverlay().showBanner(t(currentUiLang, 'overlayNoVideo'), 'warn');
-      post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayNoVideo') });
-      return;
+    currentVadSilenceEndMs = vadSilenceEndMs;
+    if (audioFilter) {
+      currentAudioFilter = { ...currentAudioFilter, ...audioFilter };
     }
+    playerGuard.clearResumeInFlight();
 
     stopLocalCapture(!preserveSubtitles, false);
-    const ui = ensureOverlay();
+    const seq = ++captureSeq;
+
+    const guardStart = playerGuard.beginSession();
+    const ui = ensureOverlay(guardStart.player);
     if (appearance) ui.setAppearance(appearance);
 
-    activeVideo = video;
-    for (const evt of ['pause', 'play', 'ended', 'emptied', 'volumechange']) {
-      activeVideo.addEventListener(evt, syncAudioPauseState);
-    }
-
-    if (!audioCapture) {
-      audioCapture = createVideoAudioCapture({
-        workletUrl: extApi.runtime.getURL('content/pcm-worklet.js'),
-        onChunk(base64Pcm, durationSec) {
-          post({ type: MSG.AUDIO_CHUNK, data: base64Pcm, durationSec });
-        },
-        onStreamEnd() {
-          post({ type: MSG.AUDIO_STREAM_END });
-        },
-      });
-    }
-
-    try {
-      await audioCapture.start(video, { silenceEndMs: vadSilenceEndMs });
+    // 前置廣告當下啟動：延後首次 <video> 綁定，等廣告結束由 playerGuard 自動開翻
+    if (guardStart.deferredForAd) {
       sessionActive = true;
       userWantedActive = true;
       wsPausedInBackground = false;
       startKeepalive();
+      startPlayerObservers();
+      return;
+    }
+
+    const video = guardStart.video || findPrimaryVideo(document, getCurrentSite());
+    if (!video) {
+      playerGuard.stop();
+      ui.showBanner(t(currentUiLang, 'overlayNoVideo'), 'warn');
+      post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayNoVideo') });
+      return;
+    }
+
+    activeVideo = video;
+    attachVideoListeners(activeVideo);
+
+    try {
+      await ensureAudioCapture().start(video, {
+        silenceEndMs: currentVadSilenceEndMs,
+        ...currentAudioFilter,
+      });
+      if (seq !== captureSeq) return;
+      sessionActive = true;
+      userWantedActive = true;
+      wsPausedInBackground = false;
+      startKeepalive();
+      startPlayerObservers();
       syncAudioPauseState();
       if (!preserveSubtitles) {
         ui.showBanner(t(currentUiLang, 'overlayStartedBanner'), 'info');
       }
     } catch (err) {
+      if (seq !== captureSeq) return;
       stopLocalCapture(false, true);
       ui.showBanner(t(currentUiLang, 'overlayCaptureFailed', { err: err?.message || '' }), 'error');
       post({ type: MSG.STOP_SESSION, reason: t(currentUiLang, 'overlayCaptureFailed', { err: err?.message || '' }) });
@@ -1689,7 +2508,12 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
       if (!msg?.type) return;
       switch (msg.type) {
         case MSG.START_SESSION:
-          startLocalCapture(msg.appearance, Boolean(msg.preserveSubtitles), msg.vadSilenceEndMs);
+          startLocalCapture(
+            msg.appearance,
+            Boolean(msg.preserveSubtitles),
+            msg.vadSilenceEndMs,
+            msg.audioFilter,
+          );
           break;
         case MSG.SUBTITLE_INTERIM:
           ensureOverlay().setInterim(msg.text, msg.languageCode);
@@ -1722,6 +2546,10 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
         case MSG.APPEARANCE_UPDATE:
           if (msg.appearance?.uiLang) currentUiLang = msg.appearance.uiLang;
           if (overlay && msg.appearance) overlay.setAppearance(msg.appearance);
+          if (msg.audioFilter) {
+            currentAudioFilter = { ...currentAudioFilter, ...msg.audioFilter };
+            audioCapture?.updateAudioFilter(currentAudioFilter);
+          }
           break;
         default:
           break;
@@ -1730,8 +2558,8 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
 
     port.onDisconnect.addListener(() => {
       port = null;
-      // 若為背景暫停期間 Service Worker 休眠斷線，保留 userWantedActive 等切回自動恢復，不再無謂喚醒 SW
-      if (userWantedActive && wsPausedInBackground) {
+      // 若為背景暫停或長廣告休眠期間 Service Worker 休眠斷線，保留 userWantedActive 等恢復
+      if (userWantedActive && (wsPausedInBackground || playerGuard.isAdPaused())) {
         stopLocalCapture(false, false);
         return;
       }

@@ -1,11 +1,11 @@
 {
   "extName": {
-    "message": "YouTube 라이브 실시간 다국어 번역 자막"
+    "message": "YouTube・Twitch 라이브 다국어 번역 자막"
   },
   "extShortName": {
     "message": "라이브 번역 자막"
   },
   "extDescription": {
-    "message": "YouTube 라이브 음성을 자동 감지해 다국어 실시간 자막 제공. 이중/원문 모드, 로컬 AI, 한도 자동 중지 지원."
+    "message": "YouTube·Twitch 라이브 음성을 자동 감지해 실시간 다국어 자막 제공. 극장 모드, 광고 후 자동 재개, 로컬 AI, 한도 보호 지원."
   }
 }

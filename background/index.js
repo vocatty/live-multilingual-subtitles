@@ -13,7 +13,7 @@ import {
 } from '../shared/translator-core.js';
 import { createLiveTranscribeSession } from './live-session.js';
 import { createLocalSttSession, resolveSttTranscriptionsUrl } from './local-stt-session.js';
-import { encodePcm16ToWav } from '../shared/pcm-vad.js';
+import { encodePcm16ToWav, clampRmsThreshold } from '../shared/pcm-vad.js';
 
 export function createBackgroundController({
   storage,
@@ -364,6 +364,10 @@ export function createBackgroundController({
       type: MSG.START_SESSION,
       preserveSubtitles,
       vadSilenceEndMs,
+      audioFilter: {
+        voiceFocusMode: Boolean(snap.settings.voiceFocusMode),
+        vadRmsThreshold: clampRmsThreshold(snap.settings.vadRmsThreshold),
+      },
       appearance: {
         fontSize: snap.settings.fontSize,
         opacity: snap.settings.opacity,
@@ -579,6 +583,10 @@ export function createBackgroundController({
         if (activeTabId !== null) {
           sendToTab(activeTabId, {
             type: MSG.APPEARANCE_UPDATE,
+            audioFilter: {
+              voiceFocusMode: Boolean(snap.settings.voiceFocusMode),
+              vadRmsThreshold: clampRmsThreshold(snap.settings.vadRmsThreshold),
+            },
             appearance: {
               fontSize: snap.settings.fontSize,
               opacity: snap.settings.opacity,

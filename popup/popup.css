@@ -270,6 +270,21 @@ body {
   color: #94a3b8;
 }
 
+.check-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: #cbd5e1;
+  cursor: pointer;
+  padding-top: 2px;
+}
+
+.check-field input[type="checkbox"] {
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
 .popup-footer {
   text-align: center;
   padding: 2px 0 4px;

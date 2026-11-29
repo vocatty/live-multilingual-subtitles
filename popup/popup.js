@@ -2,6 +2,7 @@ import { extApi } from '../shared/browser-api.js';
 import { DEFAULT_SETTINGS, MSG, TRANSLATOR_PROVIDERS } from '../shared/constants.js';
 import { resolveUiLanguage, t } from '../shared/i18n.js';
 import { validateCustomEndpointUrl } from '../shared/network-policy.js';
+import { isSupportedSiteUrl } from '../shared/site-adapter.js';
 
 const el = {
   uiLanguage: document.getElementById('uiLanguage'),
@@ -24,6 +25,9 @@ const el = {
   fontSize: document.getElementById('fontSize'),
   opacityLabel: document.getElementById('opacityLabel'),
   opacity: document.getElementById('opacity'),
+  voiceFocusMode: document.getElementById('voiceFocusMode'),
+  vadThresholdLabel: document.getElementById('vadThresholdLabel'),
+  vadRmsThreshold: document.getElementById('vadRmsThreshold'),
   sttProvider: document.getElementById('sttProvider'),
   geminiSttFields: document.getElementById('geminiSttFields'),
   localSttFields: document.getElementById('localSttFields'),
@@ -130,6 +134,11 @@ function updateOpacityLabel() {
   el.opacityLabel.textContent = tr('labelOpacity', { pct });
 }
 
+function updateVadThresholdLabel() {
+  const val = Number(el.vadRmsThreshold.value) || DEFAULT_SETTINGS.vadRmsThreshold;
+  el.vadThresholdLabel.textContent = tr('labelVadThreshold', { val: val.toFixed(3) });
+}
+
 function applyUiLanguage(uiLangPref) {
   activeUiLang = resolveUiLanguage(uiLangPref);
   document.documentElement.lang = activeUiLang;
@@ -143,6 +152,7 @@ function applyUiLanguage(uiLangPref) {
   }
 
   updateOpacityLabel();
+  updateVadThresholdLabel();
   syncProviderUI(el.translatorProvider.value || 'gemini');
   resetButtonCtrl?.updateLabels(tr('btnResetUsage'), tr('btnResetUsageConfirm'));
   unlockButtonCtrl?.updateLabels(tr('btnUnlockQuota'), tr('btnUnlockQuotaConfirm'));
@@ -207,15 +217,15 @@ function renderDynamicStatus(state, settings) {
     el.statusBadge.classList.add('badge-idle');
   }
 
-  const isYouTubeTab = Boolean(currentTab?.url?.startsWith('https://www.youtube.com/'));
+  const isSupportedTab = isSupportedSiteUrl(currentTab?.url);
   if (isRunningHere) {
     el.toggleBtn.textContent = tr('btnStop');
     el.toggleBtn.classList.add('is-stop');
     el.toggleBtn.disabled = false;
   } else {
-    el.toggleBtn.textContent = isYouTubeTab ? tr('btnStart') : tr('btnNeedYouTube');
+    el.toggleBtn.textContent = isSupportedTab ? tr('btnStart') : tr('btnNeedYouTube');
     el.toggleBtn.classList.remove('is-stop');
-    el.toggleBtn.disabled = !isYouTubeTab;
+    el.toggleBtn.disabled = !isSupportedTab;
   }
 
   if (settings.mode === 'budget') {
@@ -253,6 +263,10 @@ function renderState(state) {
   el.latencyMode.value = settings.latencyMode || 'low_latency';
   el.fontSize.value = settings.fontSize || 'medium';
   el.opacity.value = settings.opacity;
+  el.voiceFocusMode.checked = Boolean(settings.voiceFocusMode);
+  el.vadRmsThreshold.value = Number.isFinite(Number(settings.vadRmsThreshold))
+    ? Number(settings.vadRmsThreshold)
+    : DEFAULT_SETTINGS.vadRmsThreshold;
 
   el.sttProvider.value = settings.sttProvider || 'gemini';
   el.sttBaseUrl.value = settings.sttBaseUrl || '';
@@ -299,6 +313,8 @@ function collectSettingsFromForm() {
     dailyMaxUsd: Math.max(0.01, Number(el.dailyMaxUsd.value) || DEFAULT_SETTINGS.dailyMaxUsd),
     fontSize: el.fontSize.value || 'medium',
     opacity: Math.min(1, Math.max(0.3, Number(el.opacity.value) || 0.8)),
+    voiceFocusMode: Boolean(el.voiceFocusMode.checked),
+    vadRmsThreshold: Math.min(0.06, Math.max(0.004, Number(el.vadRmsThreshold.value) || DEFAULT_SETTINGS.vadRmsThreshold)),
   };
 }
 
@@ -384,6 +400,15 @@ el.targetLanguage.addEventListener('change', syncDisplayModeUI);
 el.latencyMode.addEventListener('change', syncDisplayModeUI);
 el.translatorProvider.addEventListener('change', () => syncProviderUI(el.translatorProvider.value));
 el.opacity.addEventListener('input', updateOpacityLabel);
+el.vadRmsThreshold.addEventListener('input', updateVadThresholdLabel);
+
+async function pushAudioFilterNow() {
+  const settings = collectSettingsFromForm();
+  const res = await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings });
+  if (res?.ok && res.state) currentState = res.state;
+}
+el.voiceFocusMode.addEventListener('change', pushAudioFilterNow);
+el.vadRmsThreshold.addEventListener('change', pushAudioFilterNow);
 
 el.testSttBtn.addEventListener('click', async () => {
   const settings = collectSettingsFromForm();

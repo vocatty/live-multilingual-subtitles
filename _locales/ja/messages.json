@@ -1,11 +1,11 @@
 {
   "extName": {
-    "message": "YouTube ライブ多言語リアルタイム翻訳字幕"
+    "message": "YouTube・Twitch ライブ多言語翻訳字幕"
   },
   "extShortName": {
     "message": "ライブ翻訳字幕"
   },
   "extDescription": {
-    "message": "YouTubeライブ配信の音声を自動検出し多言語へリアルタイム翻訳。二言語・原文のみ切替、ローカルAI、上限自動停止対応。"
+    "message": "YouTube・Twitch配信の音声を自動検出し多言語へリアルタイム翻訳。シアターモード・広告後自動再開・ローカルAI対応。"
   }
 }

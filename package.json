@@ -1,7 +1,7 @@
 {
   "name": "live-multilingual-subtitles",
-  "version": "1.4.2",
-  "description": "YouTube 直播自動偵測語言並即時翻譯成指定語言（支援雙語／純翻譯／純原文字幕與雲端／本機區網 AI 模型）的開源 Firefox & Chrome 擴充套件",
+  "version": "1.5.0",
+  "description": "YouTube 與 Twitch 直播自動偵測語言並即時翻譯成指定語言（支援劇院模式、廣告切換自動續翻、雙語／純翻譯／原文字幕與雲端／本機區網 AI 模型）的開源 Firefox & Chrome 擴充套件",
   "author": "vocatty <286822705+vocatty@users.noreply.github.com>",
   "homepage": "https://github.com/vocatty/live-multilingual-subtitles",
   "repository": {

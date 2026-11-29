@@ -1,11 +1,11 @@
 {
   "extName": {
-    "message": "Live Multilingual Subtitles for YouTube"
+    "message": "Live Subtitles for YouTube & Twitch"
   },
   "extShortName": {
     "message": "Live Subtitles"
   },
   "extDescription": {
-    "message": "Auto-detect speech & show real-time translated or original YouTube live subtitles. Multi-LLM, local AI & quota shutoff."
+    "message": "Auto-detect speech & show real-time translated or original YouTube & Twitch live subtitles. Multi-LLM, local AI & quota shutoff."
   }
 }

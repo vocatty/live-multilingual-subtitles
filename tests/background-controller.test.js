@@ -446,3 +446,46 @@ test('Background 全本機／區網模式（本機 Whisper STT + 區網 LLM）�
   assert.equal(st.estimatedCostUsd, 0);
   ctrl.stopActiveSession();
 });
+
+test('Background 啟動與儲存設定時下發 audioFilter（voiceFocusMode / vadRmsThreshold）供即時生效', async () => {
+  const env = createMockEnv();
+  await env.storage.local.set({
+    [STORAGE_KEYS.SETTINGS]: {
+      apiKey: 'GEMINI_KEY',
+      mode: 'free',
+      dailyMaxMinutes: 60,
+      dailyMaxRequests: 800,
+      voiceFocusMode: true,
+      vadRmsThreshold: 0.024,
+    },
+  });
+
+  const ctrl = createBackgroundController({
+    storage: env.storage,
+    runtime: env.runtime,
+    WebSocketImpl: env.FakeWebSocket,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    nowFn: () => new Date('2026-11-29T12:00:00'),
+  });
+  await ctrl.ready;
+
+  const port = env.createFakePort(707);
+  const startRes = await env.runtime.sendPopupMessage({ type: MSG.START_SESSION, tabId: 707 });
+  assert.equal(startRes.ok, true);
+  assert.deepEqual(port.posted.find((m) => m.type === MSG.START_SESSION)?.audioFilter, {
+    voiceFocusMode: true,
+    vadRmsThreshold: 0.024,
+  });
+
+  // 播放中更新設定，應透過 APPEARANCE_UPDATE 即時推送新的 audioFilter
+  await env.runtime.sendPopupMessage({
+    type: MSG.SAVE_SETTINGS,
+    settings: { voiceFocusMode: false, vadRmsThreshold: 0.036 },
+  });
+  const updatedMsg = port.posted.findLast((m) => m.type === MSG.APPEARANCE_UPDATE);
+  assert.deepEqual(updatedMsg?.audioFilter, {
+    voiceFocusMode: false,
+    vadRmsThreshold: 0.036,
+  });
+  ctrl.stopActiveSession();
+});

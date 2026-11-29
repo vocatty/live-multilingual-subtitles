@@ -1,14 +1,17 @@
-# Live Multilingual Subtitles for YouTube (Firefox & Chrome)
+# Live Subtitles for YouTube & Twitch (Firefox & Chrome)
 
 [繁體中文](../README.md) | **English** | [日本語](./README.ja.md)
 
-An open-source, zero-dependency, serverless **Manifest V3** browser extension for **Firefox & Chrome**. Watch foreign-language YouTube livestreams or videos with real-time speech recognition, automatic language detection, customizable target-language translation, and fullscreen-safe subtitles overlaid directly inside the YouTube player — protected by a strict 3-layer quota shutoff.
+An open-source, zero-dependency, serverless **Manifest V3** browser extension for **Firefox & Chrome**. Watch foreign-language **YouTube** or **Twitch** livestreams and VODs with real-time speech recognition, automatic language detection, customizable target-language translation, and theatre/fullscreen-safe subtitles overlaid directly inside the player — with automatic Twitch ad-break pause & seamless auto-resume, protected by a strict 3-layer quota shutoff.
 
 ---
 
 ## Key Features & Use Cases
 
-- **No YouTube Auto-Captions Required**: Captures audio directly from the YouTube `<video>` element via the Web Audio API (preserving normal speaker output), so it works even on livestreams without captions or with multilingual speakers.
+- **Works on YouTube & Twitch Livestreams/VODs (No Auto-Captions Required)**: Captures audio directly from the `<video>` element via the Web Audio API (preserving normal speaker output), working even on livestreams without captions or with multilingual speakers.
+- **Theatre Mode, Fullscreen & Ad-Break Auto-Resume**:
+  - Losslessly follows Twitch Theatre Mode and Fullscreen containers without clearing existing subtitles or blocking chat, automatically clamping vertical height into view.
+  - Automatically pauses audio capture during Twitch ads to save quota, then seamlessly rebinds the `<video>` element and resumes translation once the stream returns.
 - **3 Instant Subtitle Modes**:
   - **Bilingual (Source + Translation)**
   - **Translation Only**
@@ -33,10 +36,10 @@ An open-source, zero-dependency, serverless **Manifest V3** browser extension fo
 
 ### Option 1: Fastest Cloud Setup (Gemini Free Tier)
 1. Get an unbilled **Free Tier** Gemini API key from [Google AI Studio](https://aistudio.google.com/).
-2. Open any YouTube livestream or video and click the extension icon.
+2. Open any YouTube or Twitch livestream/VOD tab and click the extension icon.
 3. Keep Speech Recognition on `Google Gemini Live Transcribe`, paste your Gemini API key, and click **Test**.
 4. Choose your **Subtitle Mode**, **Target Language**, and **Latency Mode** (when Translation Provider is Gemini, leave the translator key blank to reuse the key above).
-5. Click **▶ Start**. Subtitles appear above the YouTube control bar, stay visible in fullscreen, and can be dragged vertically by the top handle.
+5. Click **▶ Start**. Subtitles appear above the player control bar, stay visible in theatre mode and fullscreen, and can be dragged vertically by the top handle.
 
 ### Option 2: Use ChatGPT / Claude / Groq / DeepSeek for Translation
 1. Set up Speech Recognition (Gemini Free Tier key or local Whisper).

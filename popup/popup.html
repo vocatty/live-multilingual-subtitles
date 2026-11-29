@@ -97,6 +97,17 @@
           <span id="opacityLabel">背景不透明度（80%）</span>
           <input id="opacity" type="range" min="0.3" max="1" step="0.05" value="0.8">
         </label>
+        <label class="check-field full">
+          <input id="voiceFocusMode" type="checkbox">
+          <span data-i18n="labelVoiceFocus">中置人聲增強（過濾遊戲立體聲背景與側向 NPC 語音）</span>
+        </label>
+        <label class="field full">
+          <span id="vadThresholdLabel">人聲音量門檻（0.008）</span>
+          <input id="vadRmsThreshold" type="range" min="0.004" max="0.06" step="0.002" value="0.008">
+        </label>
+        <p class="hint full" data-i18n="hintVoiceFocus">
+          觀看中切換或拖曳後立即生效，僅影響辨識音訊、不改變影片原聲；門檻愈高愈能擋掉低音量遊戲對白。
+        </p>
       </div>
     </section>
 

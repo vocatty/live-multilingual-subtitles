@@ -7,7 +7,7 @@ const FONT_SCALE = {
 };
 
 export function createSubtitleOverlay(playerContainer) {
-  const host = playerContainer || document.body;
+  let host = playerContainer || document.body;
   const existing = host.querySelector('#lbs-subtitle-root');
   if (existing) existing.remove();
 
@@ -106,9 +106,26 @@ export function createSubtitleOverlay(playerContainer) {
   root.appendChild(banner);
   root.appendChild(box);
 
-  if (getComputedStyle(host).position === 'static') {
-    host.style.position = 'relative';
+  function ensureHostPositioned(targetHost) {
+    if (!targetHost) return;
+    if (getComputedStyle(targetHost).position === 'static') {
+      targetHost.style.position = 'relative';
+    }
   }
+
+  function clampBottom() {
+    const hostHeight = Number(host?.clientHeight) || 0;
+    if (hostHeight <= 0) return;
+    const currentBottom = parseFloat(root.style.bottom) || 72;
+    const maxBottom = Math.max(24, hostHeight - 80);
+    const clamped = Math.max(24, Math.min(maxBottom, currentBottom));
+    const nextBottom = `${clamped}px`;
+    if (root.style.bottom !== nextBottom) {
+      root.style.bottom = nextBottom;
+    }
+  }
+
+  ensureHostPositioned(host);
   host.appendChild(root);
 
   // 垂直拖曳定位
@@ -119,7 +136,8 @@ export function createSubtitleOverlay(playerContainer) {
   const onMouseMove = (e) => {
     if (!dragging) return;
     const deltaY = dragStartY - e.clientY;
-    const nextBottom = Math.max(24, Math.min(host.clientHeight - 80, startBottom + deltaY));
+    const maxBottom = Math.max(24, (Number(host?.clientHeight) || 200) - 80);
+    const nextBottom = Math.max(24, Math.min(maxBottom, startBottom + deltaY));
     root.style.bottom = `${nextBottom}px`;
   };
   const onMouseUp = () => {
@@ -304,6 +322,17 @@ export function createSubtitleOverlay(playerContainer) {
       interimLang = '';
       interimTranslatedText = '';
       render();
+    },
+
+    attachTo(nextContainer) {
+      const target = nextContainer || document.body;
+      if (!target) return;
+      if (target !== host || !target.contains(root)) {
+        ensureHostPositioned(target);
+        target.appendChild(root);
+        host = target;
+      }
+      clampBottom();
     },
 
     destroy() {

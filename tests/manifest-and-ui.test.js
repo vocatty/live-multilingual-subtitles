@@ -170,6 +170,189 @@ test('AudioCapture AudioWorklet 支援跨 realm TypedArray (ArrayBuffer.isView)�
   cap.stop();
 });
 
+test('AudioCapture 跨 <video> 切換重綁（模擬 Twitch 廣告切回新影片）僅新影片送音且雙影片皆維持 destination 連線', async () => {
+  const sourceByVideo = new Map();
+  const processorsByVideo = new Map();
+  const destinationConnected = new Set();
+  const sentChunks = [];
+
+  const videoA = { id: 'twitch-video-a' };
+  const videoB = { id: 'twitch-video-b' };
+
+  class FakeAudioContext {
+    constructor() {
+      this.sampleRate = 48000;
+      this.state = 'running';
+      this.destination = 'DEST';
+      this.audioWorklet = { addModule: async () => { throw new Error('fallback'); } };
+    }
+    createMediaElementSource(video) {
+      const count = (sourceByVideo.get(video) || 0) + 1;
+      sourceByVideo.set(video, count);
+      return {
+        video,
+        connect(target) {
+          if (target === 'DEST') destinationConnected.add(video);
+        },
+        disconnect() {},
+      };
+    }
+    createScriptProcessor() {
+      const node = { connect() {}, disconnect() {}, onaudioprocess: null };
+      const lastVideo = Array.from(sourceByVideo.keys()).at(-1);
+      processorsByVideo.set(lastVideo, node);
+      return node;
+    }
+    createGain() {
+      return { gain: { value: 1 }, connect() {}, disconnect() {} };
+    }
+    resume() { return Promise.resolve(); }
+  }
+
+  const cap = createVideoAudioCapture({
+    AudioContextImpl: FakeAudioContext,
+    workletUrl: 'moz-extension://x/content/pcm-worklet.js',
+    onChunk: (b64) => sentChunks.push(b64),
+    onStreamEnd: () => {},
+  });
+
+  await cap.start(videoA);
+  await cap.start(videoB);
+
+  // 舊影片的 scriptProcessor 已被清除 onaudioprocess，只有新影片 videoB 會產生 chunk
+  assert.equal(processorsByVideo.get(videoA).onaudioprocess, null);
+  processorsByVideo.get(videoB).onaudioprocess({
+    inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) },
+  });
+  assert.equal(sentChunks.length, 1);
+
+  // 切回 videoA 應重用既有 WeakMap binding，不重複 createMediaElementSource
+  await cap.start(videoA);
+  assert.equal(sourceByVideo.get(videoA), 1);
+  assert.equal(sourceByVideo.get(videoB), 1);
+  assert.equal(destinationConnected.has(videoA), true);
+  assert.equal(destinationConnected.has(videoB), true);
+  await assert.rejects(() => cap.start(null), /找不到影片元素/);
+  cap.stop();
+});
+
+test('AudioCapture 非同步 start() 期間若呼叫 stop()，恢復完成後不得死灰復燃送出音訊', async () => {
+  let resolveResume;
+  const resumePromise = new Promise((r) => { resolveResume = r; });
+  let scriptNode = null;
+  const sentChunks = [];
+
+  class SlowAudioContext {
+    constructor() {
+      this.sampleRate = 48000;
+      this.state = 'suspended';
+      this.destination = 'DEST';
+      this.audioWorklet = null;
+    }
+    createMediaElementSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    createScriptProcessor() {
+      scriptNode = { connect() {}, disconnect() {}, onaudioprocess: null };
+      return scriptNode;
+    }
+    createGain() {
+      return { gain: { value: 1 }, connect() {}, disconnect() {} };
+    }
+    resume() {
+      return resumePromise.then(() => { this.state = 'running'; });
+    }
+  }
+
+  const cap = createVideoAudioCapture({
+    AudioContextImpl: SlowAudioContext,
+    onChunk: (b64) => sentChunks.push(b64),
+    onStreamEnd: () => {},
+  });
+
+  const startPromise = cap.start({ id: 'slow-video' });
+  cap.stop();
+  resolveResume();
+  await startPromise;
+
+  assert.equal(scriptNode, null, 'stop() 後中止的 start() 不應建立或掛載 processorNode');
+  assert.equal(sentChunks.length, 0);
+});
+
+test('AudioCapture 支援雙聲道中置人聲增強、擷取支路 100Hz 高通濾波與 updateAudioFilter 即時生效', async () => {
+  let biquadFilter = null;
+  let capturedProcessor = null;
+  let destinationDirectConnected = false;
+  const sentChunks = [];
+
+  class StereoAudioContext {
+    constructor() {
+      this.sampleRate = 48000;
+      this.state = 'running';
+      this.destination = 'DEST';
+      this.audioWorklet = null;
+    }
+    createMediaElementSource() {
+      return {
+        connect(target) {
+          if (target === 'DEST') destinationDirectConnected = true;
+        },
+        disconnect() {},
+      };
+    }
+    createBiquadFilter() {
+      biquadFilter = {
+        type: '',
+        frequency: { value: 0 },
+        connect() {},
+        disconnect() {},
+      };
+      return biquadFilter;
+    }
+    createScriptProcessor(bufSize, inCh, outCh) {
+      capturedProcessor = { bufSize, inCh, outCh, connect() {}, disconnect() {}, onaudioprocess: null };
+      return capturedProcessor;
+    }
+    createGain() {
+      return { gain: { value: 1 }, connect() {}, disconnect() {} };
+    }
+    resume() { return Promise.resolve(); }
+  }
+
+  const cap = createVideoAudioCapture({
+    AudioContextImpl: StereoAudioContext,
+    onChunk: (b64) => sentChunks.push(b64),
+    onStreamEnd: () => {},
+  });
+
+  await cap.start({ id: 'stereo-game' }, { voiceFocusMode: true, vadRmsThreshold: 0.03 });
+  assert.equal(destinationDirectConnected, true, '原音必須直連喇叭不受濾波器影響');
+  assert.equal(capturedProcessor.inCh, 2, 'ScriptProcessorNode 應開啟雙聲道輸入');
+  assert.equal(biquadFilter?.type, 'highpass');
+  assert.equal(biquadFilter?.frequency.value, 100);
+
+  // 偏左 3D 遊戲語音 (L=0.06, R=0) 在開啟中置強化時會被衰減至 ~0.01 (< 0.03)，連續 20 塊 (2s) 應被 VAD 暫停
+  const pannedEvent = {
+    inputBuffer: {
+      numberOfChannels: 2,
+      getChannelData: (ch) => (ch === 0 ? new Float32Array(4800).fill(0.06) : new Float32Array(4800).fill(0)),
+    },
+  };
+  for (let i = 0; i < 20; i++) {
+    capturedProcessor.onaudioprocess(pannedEvent);
+  }
+  const countAfterPaused = sentChunks.length;
+  // 第 21 塊仍低於門檻，不應送出
+  capturedProcessor.onaudioprocess(pannedEvent);
+  assert.equal(sentChunks.length, countAfterPaused);
+
+  // 直播中即時呼叫 updateAudioFilter 關閉中置強化並調低門檻至 0.01，同訊號立即恢復送音
+  cap.updateAudioFilter({ voiceFocusMode: false, vadRmsThreshold: 0.01 });
+  capturedProcessor.onaudioprocess(pannedEvent);
+  assert.equal(sentChunks.length, countAfterPaused + 1);
+  cap.stop();
+});
+
 test('Popup 不使用會導致視窗關閉的 window.confirm，字幕覆蓋層交互阻止事件冒泡至播放器', () => {
   const popupSrc = fs.readFileSync(new URL('../popup/popup.js', import.meta.url), 'utf8');
   assert.equal(/\bconfirm\s*\(/.test(popupSrc), false, 'Popup 不可使用原生 window.confirm()');
@@ -195,7 +378,27 @@ test('Popup 與字幕覆蓋層支援目標語言選擇、雙語/純翻譯切換�
   assert.ok(popupHtml.includes('id="translatorApiKey"'));
   assert.ok(popupHtml.includes('id="translatorModel"'));
   assert.ok(popupHtml.includes('id="translatorBaseUrl"'));
+  assert.ok(popupHtml.includes('id="voiceFocusMode"'));
+  assert.ok(popupHtml.includes('id="vadRmsThreshold"'));
 
   const overlaySrc = fs.readFileSync(new URL('../content/subtitle-overlay.js', import.meta.url), 'utf8');
   assert.ok(overlaySrc.includes('translated_only'));
+});
+
+test('manifest.json 與 Popup 支援 YouTube 與 Twitch (v1.5.0) 且維持最小權限', () => {
+  const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.version, '1.5.0');
+  assert.equal(pkg.version, '1.5.0');
+  assert.deepEqual(manifest.permissions, ['storage']);
+  assert.ok(manifest.host_permissions.includes('https://www.youtube.com/*'));
+  assert.ok(manifest.host_permissions.includes('https://www.twitch.tv/*'));
+  assert.ok(manifest.content_scripts?.[0]?.matches.includes('https://www.youtube.com/*'));
+  assert.ok(manifest.content_scripts?.[0]?.matches.includes('https://www.twitch.tv/*'));
+  assert.ok(manifest.web_accessible_resources?.[0]?.matches.includes('https://www.youtube.com/*'));
+  assert.ok(manifest.web_accessible_resources?.[0]?.matches.includes('https://www.twitch.tv/*'));
+
+  const popupSrc = fs.readFileSync(new URL('../popup/popup.js', import.meta.url), 'utf8');
+  assert.equal(popupSrc.includes('isSupportedSiteUrl'), true);
+  assert.equal(popupSrc.includes("startsWith('https://www.youtube.com/')"), false);
 });
