@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>直播即時雙語字幕</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <h1>直播雙語字幕</h1>
+    <span id="statusBadge" class="badge badge-idle">就緒</span>
+  </header>
+
+  <main class="container">
+    <button id="toggleBtn" class="btn-primary" type="button">▶ 開始翻譯目前直播</button>
+    <p id="feedbackMsg" class="feedback" hidden></p>
+
+    <section class="card">
+      <div class="usage-row">
+        <span class="label">今日用量</span>
+        <span id="usageSummary" class="value">0.0 / 60 分｜0 / 800 次</span>
+      </div>
+      <div class="progress-track">
+        <div id="usageBar" class="progress-fill"></div>
+      </div>
+      <div class="usage-footer">
+        <span id="costEstimate" class="hint">估算費用：約 $0.000（僅供參考）</span>
+        <div class="usage-actions">
+          <button id="resetUsageBtn" class="btn-link" type="button">重設今日計數</button>
+          <button id="unlockBtn" class="btn-danger-link" type="button" hidden>解除配額鎖定</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>額度保護設定</h2>
+      <div class="radio-group">
+        <label class="radio-label">
+          <input type="radio" name="budgetMode" value="free" checked>
+          <span>免費安全模式</span>
+        </label>
+        <label class="radio-label">
+          <input type="radio" name="budgetMode" value="budget">
+          <span>自訂預算模式</span>
+        </label>
+      </div>
+
+      <div id="freeModeFields" class="field-grid">
+        <label class="field">
+          <span>每日音訊上限（分鐘）</span>
+          <input id="dailyMaxMinutes" type="number" min="1" max="1440" step="1" value="60">
+        </label>
+        <label class="field">
+          <span>每日翻譯請求上限（次）</span>
+          <input id="dailyMaxRequests" type="number" min="1" max="50000" step="10" value="800">
+        </label>
+      </div>
+
+      <div id="budgetModeFields" class="field-grid" hidden>
+        <label class="field full">
+          <span>每日估算費用上限（USD）</span>
+          <input id="dailyMaxUsd" type="number" min="0.01" max="100" step="0.05" value="0.20">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>字幕外觀</h2>
+      <div class="field-grid">
+        <label class="field">
+          <span>字體大小</span>
+          <select id="fontSize">
+            <option value="small">小</option>
+            <option value="medium" selected>中</option>
+            <option value="large">大</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>背景不透明度（<span id="opacityValue">80%</span>）</span>
+          <input id="opacity" type="range" min="0.3" max="1" step="0.05" value="0.8">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Gemini API Key 設定</h2>
+      <div class="api-row">
+        <input id="apiKey" type="password" placeholder="貼上你的 Gemini API Key" autocomplete="off">
+        <button id="testKeyBtn" class="btn-secondary" type="button">測試</button>
+      </div>
+      <p class="hint">
+        建議於 Google AI Studio 建立<strong>未綁定信用卡（Free Tier）</strong>專案的 API Key，額度用完時由 Google 端直接停止服務，確保零額外費用。
+      </p>
+      <button id="saveBtn" class="btn-save" type="button">儲存設定</button>
+    </section>
+  </main>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

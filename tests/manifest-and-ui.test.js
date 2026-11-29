@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { getExtensionApi } from '../shared/browser-api.js';
 import { MODELS, ENDPOINTS, AUDIO_CONFIG, PRICING, DEFAULT_SETTINGS, MSG } from '../shared/constants.js';
+import { createVideoAudioCapture } from '../content/audio-capture.js';
 
 test('manifest.json 符合 Firefox MV3 與 AMO data_collection_permissions 規範', () => {
   const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
@@ -46,4 +47,64 @@ test('constants 鎖定規格數值', () => {
   assert.equal(DEFAULT_SETTINGS.dailyMaxRequests, 800);
   assert.equal(DEFAULT_SETTINGS.dailyMaxUsd, 0.20);
   assert.ok(MSG.QUOTA_STOPPED && MSG.PORT_NAME && MSG.KEEPALIVE);
+});
+
+test('AudioCapture 同一 <video> 重複啟停僅建立一次 MediaElementSource、CSP 阻擋自動降級且始終連接 destination', async () => {
+  let createSourceCalls = 0;
+  let destinationConnectCount = 0;
+  let scriptProcessorCreated = 0;
+  const sentChunks = [];
+
+  const fakeVideo = { id: 'yt-video' };
+  const fakeSource = {
+    connect(target) {
+      if (target === 'DEST') destinationConnectCount += 1;
+    },
+    disconnect() {},
+  };
+  let capturedProcessor = null;
+  class FakeAudioContext {
+    constructor() {
+      this.sampleRate = 48000;
+      this.state = 'running';
+      this.destination = 'DEST';
+      this.audioWorklet = {
+        addModule: async () => { throw new Error('CSP blocked'); },
+      };
+    }
+    createMediaElementSource() {
+      createSourceCalls += 1;
+      return fakeSource;
+    }
+    createScriptProcessor() {
+      scriptProcessorCreated += 1;
+      capturedProcessor = { connect() {}, disconnect() {}, onaudioprocess: null };
+      return capturedProcessor;
+    }
+    createGain() {
+      return { gain: { value: 1 }, connect() {}, disconnect() {} };
+    }
+    resume() { return Promise.resolve(); }
+  }
+
+  const cap = createVideoAudioCapture({
+    AudioContextImpl: FakeAudioContext,
+    workletUrl: 'moz-extension://x/content/pcm-worklet.js',
+    onChunk: (b64) => sentChunks.push(b64),
+    onStreamEnd: () => {},
+  });
+
+  await cap.start(fakeVideo);
+  assert.equal(scriptProcessorCreated, 1);
+  // 送入 4800 samples (= 100ms @ 48kHz -> 1600 samples @ 16kHz) 具人聲振幅
+  capturedProcessor.onaudioprocess({
+    inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) },
+  });
+  assert.equal(sentChunks.length, 1);
+
+  cap.stop();
+  await cap.start(fakeVideo);
+  assert.equal(createSourceCalls, 1);
+  assert.ok(destinationConnectCount >= 1);
+  cap.stop();
 });
