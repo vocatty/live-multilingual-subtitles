@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import {
   transformManifestForChrome,
   buildStorePackages,
@@ -9,9 +10,9 @@ import {
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 
-test('雙商店安全靜態掃描：原始碼零 innerHTML / outerHTML / eval / new Function / document.write', () => {
+test('雙商店安全靜態掃描：原始碼零 innerHTML / outerHTML / eval / new Function / document.write / 動態 import()', () => {
   const dirs = ['shared', 'background', 'content', 'popup'];
-  const forbidden = /\b(innerHTML|outerHTML|eval\s*\(|new\s+Function|document\.write)\b/;
+  const forbidden = /\b(innerHTML|outerHTML|eval\s*\(|new\s+Function|document\.write|import\s*\()/;
   for (const dir of dirs) {
     for (const file of fs.readdirSync(path.join(ROOT, dir))) {
       if (!file.endsWith('.js')) continue;
@@ -19,11 +20,14 @@ test('雙商店安全靜態掃描：原始碼零 innerHTML / outerHTML / eval / 
       assert.equal(forbidden.test(src), false, `違反商店安全規範於 ${dir}/${file}`);
     }
   }
+  const bundleSrc = fs.readFileSync(path.join(ROOT, 'content', 'content-bundle.js'), 'utf8');
+  // 驗證未混淆之經典 content-bundle 語法完全合法
+  new vm.Script(bundleSrc, { filename: 'content-bundle.js' });
 });
 
-test('跨瀏覽器隔離掃描：除 browser-api.js 與 bootstrap.js 外不裸用全域 chrome. / browser.', () => {
+test('跨瀏覽器隔離掃描：除 browser-api.js 與打包後 content-bundle.js 外不裸用全域 chrome. / browser.', () => {
   const dirs = ['shared', 'background', 'content', 'popup'];
-  const allowList = new Set(['shared/browser-api.js', 'content/bootstrap.js']);
+  const allowList = new Set(['shared/browser-api.js', 'content/content-bundle.js']);
   const bareApi = /(?<![.\w])(chrome|browser)\.(runtime|storage|tabs)\b/;
   for (const dir of dirs) {
     for (const file of fs.readdirSync(path.join(ROOT, dir))) {
@@ -75,11 +79,13 @@ test('buildStorePackages 同時產出 Firefox AMO zip、Chrome Web Store zip 與
   for (const entries of [res.firefoxEntries, res.chromeEntries]) {
     assert.ok(entries.includes('manifest.json'));
     assert.ok(entries.includes('background/index.js'));
-    assert.ok(entries.includes('content/bootstrap.js'));
+    assert.ok(entries.includes('content/content-bundle.js'));
+    assert.ok(entries.includes('content/pcm-worklet.js'));
     assert.ok(entries.includes('popup/popup.html'));
     assert.ok(entries.includes('icons/icon-128.png'));
     assert.ok(entries.includes('LICENSE'));
     assert.ok(entries.includes('PRIVACY.md'));
+    assert.equal(entries.includes('content/bootstrap.js'), false);
     assert.equal(
       entries.some((e) => e.startsWith('tests/') || e.startsWith('docs/') || e.startsWith('scripts/') || e.startsWith('.git')),
       false,

@@ -3,7 +3,7 @@
   "default_locale": "en",
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "vocatty",
   "description": "__MSG_extDescription__",
   "homepage_url": "https://github.com/vocatty/live-multilingual-subtitles",
@@ -48,7 +48,7 @@
         "https://www.youtube.com/*"
       ],
       "js": [
-        "content/bootstrap.js"
+        "content/content-bundle.js"
       ],
       "run_at": "document_idle"
     }
@@ -56,14 +56,7 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "content/pcm-worklet.js",
-        "content/audio-capture.js",
-        "content/subtitle-overlay.js",
-        "content/index.js",
-        "shared/browser-api.js",
-        "shared/constants.js",
-        "shared/i18n.js",
-        "shared/pcm-vad.js"
+        "content/pcm-worklet.js"
       ],
       "matches": [
         "https://www.youtube.com/*"
@@ -73,7 +66,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "live-multilingual-subtitles@vocatty.github.io",
-      "strict_min_version": "140.0",
+      "strict_min_version": "142.0",
       "data_collection_permissions": {
         "required": [
           "websiteContent"

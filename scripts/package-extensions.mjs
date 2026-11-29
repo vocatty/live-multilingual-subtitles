@@ -1,8 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { buildContentBundle } from './build-content-bundle.mjs';
 
 const INCLUDE_DIRS = ['_locales', 'icons', 'shared', 'background', 'content', 'popup'];
+const EXCLUDE_RUNTIME_FILES = new Set([
+  'content/bootstrap.js',
+  'content/audio-capture.js',
+  'content/subtitle-overlay.js',
+  'content/index.js',
+]);
 const INCLUDE_ROOT_FILES = ['LICENSE', 'PRIVACY.md'];
 
 const CRC_TABLE = (() => {
@@ -95,6 +102,7 @@ function collectDirFiles(absDir, relPrefix, files) {
     if (entry.isDirectory()) {
       collectDirFiles(absPath, relPath, files);
     } else if (entry.isFile()) {
+      if (EXCLUDE_RUNTIME_FILES.has(relPath)) continue;
       files.push({
         name: relPath,
         content: fs.readFileSync(absPath),
@@ -136,6 +144,7 @@ export function transformManifestForChrome(firefoxManifest) {
 }
 
 export function buildStorePackages({ rootDir, outDir }) {
+  buildContentBundle(rootDir);
   const ffManifestPath = path.join(rootDir, 'manifest.json');
   const ffManifest = JSON.parse(fs.readFileSync(ffManifestPath, 'utf8'));
   const chromeManifest = transformManifestForChrome(ffManifest);

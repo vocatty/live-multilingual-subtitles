@@ -9,15 +9,15 @@ test('manifest.json 符合 Firefox MV3 與 AMO data_collection_permissions 規�
   const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
   assert.ok(manifest.browser_specific_settings?.gecko?.id);
-  assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, '140.0');
+  assert.equal(manifest.browser_specific_settings?.gecko?.strict_min_version, '142.0');
   assert.deepEqual(manifest.browser_specific_settings?.gecko?.data_collection_permissions?.required, ['websiteContent']);
   assert.deepEqual(manifest.background?.scripts, ['background/index.js']);
   assert.equal(manifest.background?.type, 'module');
   assert.deepEqual(manifest.permissions, ['storage']);
   assert.ok(manifest.host_permissions.includes('https://generativelanguage.googleapis.com/*'));
   assert.ok(manifest.host_permissions.includes('https://www.youtube.com/*'));
+  assert.deepEqual(manifest.content_scripts?.[0]?.js, ['content/content-bundle.js']);
   assert.ok(manifest.web_accessible_resources?.[0]?.resources.includes('content/pcm-worklet.js'));
-  assert.ok(manifest.web_accessible_resources?.[0]?.resources.includes('content/index.js'));
   for (const size of ['16', '32', '48', '128']) {
     assert.ok(manifest.icons?.[size]?.endsWith('.png'), `缺少 ${size}px PNG 圖示`);
     assert.ok(fs.existsSync(new URL(`../${manifest.icons[size]}`, import.meta.url)));
