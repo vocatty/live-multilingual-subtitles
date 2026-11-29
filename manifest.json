@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "直播即時雙語字幕（繁體中文）",
+  "short_name": "直播雙語字幕",
+  "version": "1.0.0",
+  "description": "自動偵測 YouTube 直播語音語言並即時翻譯為繁體中文雙語字幕，內建額度熔斷保護避免額外費用。",
+  "homepage_url": "https://github.com/your-username/live-bilingual-subtitles",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "直播即時雙語字幕",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://www.youtube.com/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "background": {
+    "scripts": [
+      "background/index.js"
+    ],
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*"
+      ],
+      "js": [
+        "content/bootstrap.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "content/pcm-worklet.js",
+        "content/audio-capture.js",
+        "content/subtitle-overlay.js",
+        "content/index.js",
+        "shared/browser-api.js",
+        "shared/constants.js",
+        "shared/pcm-vad.js"
+      ],
+      "matches": [
+        "https://www.youtube.com/*"
+      ]
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "live-bilingual-subtitles@open.addon",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent"
+        ]
+      }
+    }
+  }
+}
