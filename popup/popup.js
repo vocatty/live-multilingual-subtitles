@@ -181,8 +181,13 @@ el.toggleBtn.addEventListener('click', async () => {
     return;
   }
 
-  // 啟動前自動保存表單設定，避免使用者填完 Key 忘了按儲存
+  // 啟動前自動保存表單設定，並確保目標分頁已重新連上 Port（Chrome SW 休眠後必備）
   await extApi.runtime.sendMessage({ type: MSG.SAVE_SETTINGS, settings: collectSettingsFromForm() });
+  try {
+    await extApi.tabs.sendMessage(currentTab.id, { type: MSG.PORT_NAME });
+  } catch {
+    // 分頁尚未載入 content script 時交由下方錯誤提示處理
+  }
   const res = await extApi.runtime.sendMessage({ type: MSG.START_SESSION, tabId: currentTab.id });
   if (res?.ok) {
     showFeedback('已啟動翻譯，字幕將顯示於 YouTube 播放器內', 'ok');
@@ -193,15 +198,38 @@ el.toggleBtn.addEventListener('click', async () => {
   }
 });
 
-el.resetUsageBtn.addEventListener('click', async () => {
-  if (!window.confirm('確定要重設今日的本地用量計數嗎？（請確認你的 API 帳戶額度仍足夠）')) return;
+function bindInlineTwoStepButton(button, defaultText, confirmText, onConfirmed) {
+  let armed = false;
+  let timer = null;
+
+  function disarm() {
+    armed = false;
+    button.textContent = defaultText;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  button.addEventListener('click', async () => {
+    if (!armed) {
+      armed = true;
+      button.textContent = confirmText;
+      timer = setTimeout(disarm, 3500);
+      return;
+    }
+    disarm();
+    await onConfirmed();
+  });
+}
+
+bindInlineTwoStepButton(el.resetUsageBtn, '重設今日計數', '再次點擊確認重設', async () => {
   const res = await extApi.runtime.sendMessage({ type: MSG.RESET_USAGE });
   if (res?.state) renderState(res.state);
   showFeedback('已重設今日本地用量計數', 'ok');
 });
 
-el.unlockBtn.addEventListener('click', async () => {
-  if (!window.confirm('先前已觸發 API 配額／限速停機。確定要手動解除鎖定並允許重新啟動嗎？')) return;
+bindInlineTwoStepButton(el.unlockBtn, '解除配額鎖定', '再次點擊確認解鎖', async () => {
   const res = await extApi.runtime.sendMessage({ type: MSG.UNLOCK_QUOTA });
   if (res?.state) renderState(res.state);
   showFeedback('已解除配額鎖定', 'ok');

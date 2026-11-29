@@ -94,3 +94,34 @@ test('繁中原文直接跳過 API 呼叫並即時回傳', () => {
   assert.equal(results[0].translatedText, '哈囉大家好，畫面聲音清楚嗎？');
   assert.equal(results[0].skipped, true);
 });
+
+test('翻譯佇列 clear() 後舊在途請求結算須繼續 pump()，不得卡死新會話字幕', async () => {
+  const resolvers = new Map();
+  const results = [];
+  const queue = createTranslationQueue({
+    maxConcurrent: 2,
+    translateFn: ({ id }) => new Promise((resolve) => {
+      resolvers.set(id, (text) => resolve({ text, usage: { inputTokens: 1, outputTokens: 1, thoughtTokens: 0 } }));
+    }),
+    onResult: (r) => results.push(r),
+    onError: () => {},
+  });
+
+  // 舊會話塞滿 2 個並發在途請求
+  queue.enqueue({ id: 1, text: 'Old one' });
+  queue.enqueue({ id: 2, text: 'Old two' });
+  // 停止舊會話並啟動新會話
+  queue.clear();
+  queue.enqueue({ id: 101, text: 'New session line' });
+  assert.equal(queue.getPendingCount(), 1);
+
+  // 舊請求結束 -> 必須觸發 pump() 執行 id=101
+  resolvers.get(1)('舊1');
+  resolvers.get(2)('舊2');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(resolvers.has(101), true, '新會話任務 id=101 應已被 pump 啟動');
+
+  resolvers.get(101)('新會話句子');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(results.map((r) => r.id), [101]);
+});

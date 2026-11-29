@@ -128,7 +128,10 @@ export function createTranslationQueue({
       promise
         .then((res) => {
           active -= 1;
-          if (jobGen !== generation) return;
+          if (jobGen !== generation) {
+            pump();
+            return;
+          }
           const translatedText = String(res?.text || '').trim();
           if (translatedText) {
             history.push({ source: job.text, target: translatedText });
@@ -146,7 +149,10 @@ export function createTranslationQueue({
         })
         .catch((err) => {
           active -= 1;
-          if (jobGen !== generation) return;
+          if (jobGen !== generation) {
+            pump();
+            return;
+          }
           onError?.(err, job);
           pump();
         });

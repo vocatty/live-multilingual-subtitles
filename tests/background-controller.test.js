@@ -178,3 +178,48 @@ test('TEST_API_KEY 正確驗證可用金鑰與回報錯誤', async () => {
   const badRes = await env.runtime.sendPopupMessage({ type: MSG.TEST_API_KEY, apiKey: 'BAD_KEY' });
   assert.equal(badRes.ok, false);
 });
+
+test('背景逾 30 秒暫停且 Service Worker 重啟後，分頁切回送 CLIENT_RESUMED 可自動恢復且保留既有字幕', async () => {
+  const env = createMockEnv();
+  await env.storage.local.set({ [STORAGE_KEYS.SETTINGS]: { apiKey: 'KEY_OK', mode: 'free', dailyMaxMinutes: 60, dailyMaxRequests: 800 } });
+
+  const ctrl1 = createBackgroundController({
+    storage: env.storage,
+    runtime: env.runtime,
+    WebSocketImpl: env.FakeWebSocket,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ steps: [], usage: {} }) }),
+    nowFn: () => new Date('2026-11-29T12:00:00'),
+  });
+  await ctrl1.ready;
+
+  const port1 = env.createFakePort(101);
+  await env.runtime.sendPopupMessage({ type: MSG.START_SESSION, tabId: 101 });
+  env.wsInstances[0].open();
+  env.wsInstances[0].receive({ setupComplete: {} });
+
+  // 背景逾 30 秒關閉 WebSocket
+  port1.emitMessage({ type: MSG.CLIENT_PAUSED, disconnectWs: true });
+  assert.equal(env.wsInstances[0].readyState, 3);
+
+  // 模擬 Chrome Service Worker 休眠重啟：新建第二個 Controller（清空記憶體狀態，僅留 storage）
+  const env2 = createMockEnv();
+  await env2.storage.local.set(env.store);
+  const ctrl2 = createBackgroundController({
+    storage: env2.storage,
+    runtime: env2.runtime,
+    WebSocketImpl: env2.FakeWebSocket,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ steps: [], usage: {} }) }),
+    nowFn: () => new Date('2026-11-29T12:05:00'),
+  });
+  await ctrl2.ready;
+
+  // 分頁切回可見後重連 Port 並送出 CLIENT_RESUMED（帶 resumeFromBackground: true）
+  const portAfterWake = env2.createFakePort(101);
+  portAfterWake.emitMessage({ type: MSG.CLIENT_RESUMED, resumeFromBackground: true });
+  await new Promise((r) => setTimeout(r, 15));
+
+  assert.equal(env2.wsInstances.length, 1, 'Service Worker 重啟後應能依 CLIENT_RESUMED 重建 WebSocket');
+  const startMsg = portAfterWake.posted.find((m) => m.type === MSG.START_SESSION);
+  assert.ok(startMsg, '應通知分頁恢復擷取');
+  assert.equal(startMsg.preserveSubtitles, true, '切回恢復時不應清空既有的雙語字幕');
+});

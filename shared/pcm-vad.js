@@ -38,6 +38,57 @@ export function downsampleToInt16(
   return out;
 }
 
+export function createResampler(
+  sourceSampleRate,
+  targetSampleRate = AUDIO_CONFIG.TARGET_SAMPLE_RATE,
+) {
+  const ratio = sourceSampleRate / targetSampleRate;
+  let phase = 0; // 相對於目前輸入區塊起點的下一個取樣浮點位置
+  let prevSample = 0;
+  let hasPrev = false;
+
+  return {
+    push(float32Samples) {
+      if (!float32Samples || float32Samples.length === 0) {
+        return new Int16Array(0);
+      }
+      if (sourceSampleRate === targetSampleRate) {
+        const out = new Int16Array(float32Samples.length);
+        for (let i = 0; i < float32Samples.length; i++) {
+          out[i] = floatToInt16Sample(float32Samples[i]);
+        }
+        return out;
+      }
+
+      const len = float32Samples.length;
+      const estimated = Math.ceil((len - phase) / ratio) + 1;
+      const out = new Int16Array(Math.max(0, estimated));
+      let outIdx = 0;
+
+      while (phase < len) {
+        const idx0 = Math.floor(phase);
+        const frac = phase - idx0;
+        const s0 = idx0 < 0 ? (hasPrev ? prevSample : float32Samples[0]) : float32Samples[idx0];
+        const s1 = idx0 + 1 < len ? float32Samples[idx0 + 1] : float32Samples[len - 1];
+        const sample = s0 + (s1 - s0) * frac;
+        out[outIdx++] = floatToInt16Sample(sample);
+        phase += ratio;
+      }
+
+      phase -= len;
+      prevSample = float32Samples[len - 1];
+      hasPrev = true;
+      return out.subarray(0, outIdx);
+    },
+
+    reset() {
+      phase = 0;
+      prevSample = 0;
+      hasPrev = false;
+    },
+  };
+}
+
 export function int16ToBase64(int16Array) {
   const bytes = new Uint8Array(int16Array.buffer, int16Array.byteOffset, int16Array.byteLength);
   if (typeof globalThis.btoa === 'function') {

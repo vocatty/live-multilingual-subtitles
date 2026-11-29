@@ -40,7 +40,8 @@ export function createSubtitleOverlay(playerContainer) {
     boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
     cursor: 'pointer',
   });
-  banner.addEventListener('click', () => {
+  banner.addEventListener('click', (e) => {
+    e.stopPropagation();
     banner.style.display = 'none';
   });
 
@@ -113,10 +114,14 @@ export function createSubtitleOverlay(playerContainer) {
     dragging = false;
   };
   dragHandle.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    e.preventDefault();
     dragging = true;
     dragStartY = e.clientY;
     startBottom = parseFloat(root.style.bottom) || 72;
-    e.preventDefault();
+  });
+  dragHandle.addEventListener('click', (e) => {
+    e.stopPropagation();
   });
   window.addEventListener('mousemove', onMouseMove);
   window.addEventListener('mouseup', onMouseUp);

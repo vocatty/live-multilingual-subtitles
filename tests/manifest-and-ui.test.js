@@ -108,3 +108,73 @@ test('AudioCapture 同一 <video> 重複啟停僅建立一次 MediaElementSource
   assert.ok(destinationConnectCount >= 1);
   cap.stop();
 });
+
+test('AudioCapture AudioWorklet 支援跨 realm TypedArray (ArrayBuffer.isView)、128-sample 無遺失降採樣且連接靜音輸出圖', async () => {
+  const vm = await import('node:vm');
+  const sentChunks = [];
+  let workletConnectedToSink = false;
+  let sinkGainValue = null;
+  let workletInstance = null;
+
+  const fakeVideo = { id: 'yt-video-worklet' };
+  const fakeSource = { connect() {}, disconnect() {} };
+  class FakeAudioWorkletNode {
+    constructor() {
+      this.port = { onmessage: null };
+      workletInstance = this;
+    }
+    connect(target) {
+      if (target && target.gain) workletConnectedToSink = true;
+    }
+    disconnect() {}
+  }
+  class FakeAudioContext {
+    constructor() {
+      this.sampleRate = 48000;
+      this.state = 'running';
+      this.destination = 'DEST';
+      this.audioWorklet = { addModule: async () => {} };
+    }
+    createMediaElementSource() { return fakeSource; }
+    createGain() {
+      const g = { gain: { value: 1 }, connect() {}, disconnect() {} };
+      Object.defineProperty(g.gain, 'value', {
+        set(v) { sinkGainValue = v; },
+        get() { return sinkGainValue; },
+      });
+      return g;
+    }
+    resume() { return Promise.resolve(); }
+  }
+
+  const cap = createVideoAudioCapture({
+    AudioContextImpl: FakeAudioContext,
+    AudioWorkletNodeImpl: FakeAudioWorkletNode,
+    workletUrl: 'moz-extension://x/content/pcm-worklet.js',
+    onChunk: (b64) => sentChunks.push(b64),
+    onStreamEnd: () => {},
+  });
+
+  await cap.start(fakeVideo);
+  assert.equal(workletConnectedToSink, true, 'AudioWorkletNode 應連接至靜音 GainNode 確保圖形拉取');
+  assert.equal(sinkGainValue, 0);
+
+  // 使用 node:vm 建立跨 realm Float32Array，模擬 Firefox Xray 沙盒（instanceof Float32Array 為 false）
+  for (let i = 0; i < 38; i++) {
+    const crossRealmFloat32 = vm.runInNewContext('new Float32Array(128).fill(0.25)');
+    assert.equal(crossRealmFloat32 instanceof Float32Array, false);
+    workletInstance.port.onmessage({ data: crossRealmFloat32 });
+  }
+  // 38 * 128 = 4864 samples @ 48kHz -> 1621 samples @ 16kHz -> 必得 1 個完整的 1600-sample chunk
+  assert.equal(sentChunks.length, 1);
+  cap.stop();
+});
+
+test('Popup 不使用會導致視窗關閉的 window.confirm，字幕覆蓋層交互阻止事件冒泡至播放器', () => {
+  const popupSrc = fs.readFileSync(new URL('../popup/popup.js', import.meta.url), 'utf8');
+  assert.equal(/\bconfirm\s*\(/.test(popupSrc), false, 'Popup 不可使用原生 window.confirm()');
+
+  const overlaySrc = fs.readFileSync(new URL('../content/subtitle-overlay.js', import.meta.url), 'utf8');
+  const stopPropCount = (overlaySrc.match(/stopPropagation\s*\(\s*\)/g) || []).length;
+  assert.ok(stopPropCount >= 2, '字幕橫幅與拖曳把手皆須呼叫 e.stopPropagation()');
+});

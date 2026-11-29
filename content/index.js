@@ -11,6 +11,8 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
   let audioCapture = null;
   let activeVideo = null;
   let sessionActive = false;
+  let userWantedActive = false;
+  let wsPausedInBackground = false;
   let hiddenDisconnectTimer = null;
   let keepaliveTimer = null;
 
@@ -55,22 +57,38 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
   }
 
   function syncAudioPauseState() {
-    if (!sessionActive || !audioCapture || !activeVideo) return;
     const inPiP = Boolean(document.pictureInPictureElement);
     const hidden = document.hidden && !inPiP;
+
+    // 使用者從背景切回時，即使先前 Service Worker 已休眠斷開 Port，仍自動重連恢復並保留字幕
+    if (!hidden && userWantedActive && (wsPausedInBackground || !port)) {
+      const video = activeVideo || document.querySelector('#movie_player video') || document.querySelector('video');
+      if (video && !video.paused && !video.ended && !video.muted) {
+        clearHiddenTimer();
+        wsPausedInBackground = false;
+        if (!port) connectPort();
+        post({ type: MSG.CLIENT_RESUMED, resumeFromBackground: true });
+        return;
+      }
+    }
+
+    if (!sessionActive || !audioCapture || !activeVideo) return;
     const shouldPause = hidden || activeVideo.paused || activeVideo.ended || activeVideo.muted;
 
     if (shouldPause) {
       audioCapture.pause();
       if (hidden && !hiddenDisconnectTimer) {
         hiddenDisconnectTimer = setTimeout(() => {
-          if (sessionActive && document.hidden && !document.pictureInPictureElement) {
+          if (userWantedActive && document.hidden && !document.pictureInPictureElement) {
+            wsPausedInBackground = true;
+            clearKeepalive();
             post({ type: MSG.CLIENT_PAUSED, disconnectWs: true });
           }
         }, 30_000);
       }
     } else {
       clearHiddenTimer();
+      wsPausedInBackground = false;
       audioCapture.resume();
       post({ type: MSG.CLIENT_RESUMED });
     }
@@ -83,8 +101,12 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     }
   }
 
-  function stopLocalCapture(clearText = false) {
+  function stopLocalCapture(clearText = false, clearUserIntent = true) {
     sessionActive = false;
+    if (clearUserIntent) {
+      userWantedActive = false;
+      wsPausedInBackground = false;
+    }
     clearKeepalive();
     clearHiddenTimer();
     detachVideoListeners();
@@ -92,15 +114,15 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     if (clearText) overlay?.clear();
   }
 
-  async function startLocalCapture(appearance) {
-    const video = document.querySelector('video');
+  async function startLocalCapture(appearance, preserveSubtitles = false) {
+    const video = document.querySelector('#movie_player video') || document.querySelector('video');
     if (!video) {
       ensureOverlay().showBanner('目前頁面找不到播放中的 YouTube 影片', 'warn');
       post({ type: MSG.STOP_SESSION, reason: '找不到影片元素' });
       return;
     }
 
-    stopLocalCapture(true);
+    stopLocalCapture(!preserveSubtitles, false);
     const ui = ensureOverlay();
     if (appearance) ui.setAppearance(appearance);
 
@@ -124,24 +146,29 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     try {
       await audioCapture.start(video);
       sessionActive = true;
+      userWantedActive = true;
+      wsPausedInBackground = false;
       startKeepalive();
       syncAudioPauseState();
-      ui.showBanner('已啟動即時雙語字幕（自動偵測語言）', 'info');
+      if (!preserveSubtitles) {
+        ui.showBanner('已啟動即時雙語字幕（自動偵測語言）', 'info');
+      }
     } catch (err) {
-      stopLocalCapture(false);
+      stopLocalCapture(false, true);
       ui.showBanner(`音訊擷取失敗：${err?.message || '未知錯誤'}`, 'error');
       post({ type: MSG.STOP_SESSION, reason: '音訊擷取失敗' });
     }
   }
 
   function connectPort() {
+    if (port) return;
     port = extApi.runtime.connect({ name: MSG.PORT_NAME });
 
     port.onMessage.addListener((msg) => {
       if (!msg?.type) return;
       switch (msg.type) {
         case MSG.START_SESSION:
-          startLocalCapture(msg.appearance);
+          startLocalCapture(msg.appearance, Boolean(msg.preserveSubtitles));
           break;
         case MSG.SUBTITLE_INTERIM:
           ensureOverlay().setInterim(msg.text, msg.languageCode);
@@ -156,7 +183,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
           ensureOverlay().showBanner(msg.message, 'warn');
           break;
         case MSG.QUOTA_STOPPED:
-          stopLocalCapture(false);
+          stopLocalCapture(false, true);
           ensureOverlay().showBanner(
             msg.reason || '已達 API 額度上限，已自動停止翻譯以避免額外費用',
             'error',
@@ -164,7 +191,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
           break;
         case MSG.STATUS_UPDATE:
           if (msg.status === 'STOPPED') {
-            stopLocalCapture(false);
+            stopLocalCapture(false, true);
             if (msg.reason) ensureOverlay().showBanner(msg.reason, 'info');
           }
           break;
@@ -177,19 +204,28 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     });
 
     port.onDisconnect.addListener(() => {
-      stopLocalCapture(false);
       port = null;
-      // 背景 Service Worker 重啟後自動重掛 Port，等待下次手動啟動
-      setTimeout(() => {
-        if (!port) connectPort();
-      }, 1500);
+      // 若為背景暫停期間 Service Worker 休眠斷線，保留 userWantedActive 等切回自動恢復，不再無謂喚醒 SW
+      if (userWantedActive && wsPausedInBackground) {
+        stopLocalCapture(false, false);
+        return;
+      }
+      stopLocalCapture(false, true);
     });
   }
 
+  // 當背景 Service Worker 休眠後由 Popup 喚醒時，按需重建 Port 連線（避免閒置定時喚醒 SW）
+  extApi.runtime.onMessage?.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type === MSG.START_SESSION || msg?.type === MSG.PORT_NAME) {
+      connectPort();
+      sendResponse?.({ ok: true });
+    }
+  });
+
   document.addEventListener('visibilitychange', syncAudioPauseState);
   window.addEventListener('yt-navigate-finish', () => {
-    if (sessionActive) {
-      stopLocalCapture(true);
+    if (sessionActive || userWantedActive) {
+      stopLocalCapture(true, true);
       post({ type: MSG.STOP_SESSION, reason: '已切換影片，自動停止翻譯以節省額度' });
     }
   });

@@ -141,7 +141,8 @@ export function createBackgroundController({
     },
   });
 
-  function startSessionForTab(tabId) {
+  function startSessionForTab(tabId, options = {}) {
+    const preserveSubtitles = Boolean(options.preserveSubtitles);
     const snap = budgetGuard.getSnapshot();
     if (!snap.settings.apiKey?.trim()) {
       return { ok: false, error: '請先填入 Gemini API Key' };
@@ -164,7 +165,9 @@ export function createBackgroundController({
 
     activeTabId = tabId;
     sessionState = 'CONNECTING';
-    nextSubtitleId = 1;
+    if (!preserveSubtitles) {
+      nextSubtitleId = 1;
+    }
 
     activeSession = createLiveTranscribeSession({
       apiKey: snap.settings.apiKey.trim(),
@@ -202,6 +205,7 @@ export function createBackgroundController({
     activeSession.connect();
     sendToTab(tabId, {
       type: MSG.START_SESSION,
+      preserveSubtitles,
       appearance: { fontSize: snap.settings.fontSize, opacity: snap.settings.opacity },
     });
     return { ok: true, status: sessionState };
@@ -248,6 +252,22 @@ export function createBackgroundController({
       if (!msg || !msg.type) return;
       if (msg.type === MSG.KEEPALIVE) return;
 
+      // 允許 Chrome Service Worker 休眠重啟後，由背景切回的分頁透過 CLIENT_RESUMED 自動恢復會話
+      if (msg.type === MSG.CLIENT_RESUMED && msg.resumeFromBackground) {
+        ready.then(() => {
+          if (activeTabId !== null && activeTabId !== tabId) return;
+          if (activeSession) return;
+          const check = budgetGuard.canProceed();
+          if (!check.allowed) {
+            sessionState = 'QUOTA_STOPPED';
+            sendToTab(tabId, { type: MSG.QUOTA_STOPPED, reason: check.reason });
+            return;
+          }
+          startSessionForTab(tabId, { preserveSubtitles: true });
+        });
+        return;
+      }
+
       if (tabId !== activeTabId) return;
 
       if (msg.type === MSG.AUDIO_CHUNK) {
@@ -281,7 +301,7 @@ export function createBackgroundController({
             stopActiveSession('QUOTA_STOPPED', check.reason);
             return;
           }
-          startSessionForTab(tabId);
+          startSessionForTab(tabId, { preserveSubtitles: true });
         }
         return;
       }

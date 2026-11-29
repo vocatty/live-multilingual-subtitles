@@ -77,3 +77,22 @@ test('computeRms 正確計算均方根音量', () => {
   assert.equal(computeRms(new Float32Array([0, 0, 0, 0])), 0);
   assert.ok(Math.abs(computeRms(new Float32Array([0.5, -0.5, 0.5, -0.5])) - 0.5) < 1e-6);
 });
+
+test('有狀態重採樣器：連續輸入 375 個 128-sample 區塊 (48kHz = 1秒) 精準產出 16000 樣本零遺失', async () => {
+  const { createResampler } = await import('../shared/pcm-vad.js');
+  const resampler = createResampler(48000, 16000);
+  let totalOut = 0;
+  for (let i = 0; i < 375; i++) {
+    const out = resampler.push(new Float32Array(128).fill(0.25));
+    totalOut += out.length;
+  }
+  assert.equal(totalOut, 16000);
+
+  // 44.1kHz 連續 128-sample 區塊 (44100 samples ≈ 344.53 塊 -> 345 塊 = 44160 samples -> 應得約 16021 samples)
+  const r441 = createResampler(44100, 16000);
+  let out441 = 0;
+  for (let i = 0; i < 345; i++) {
+    out441 += r441.push(new Float32Array(128).fill(0.1)).length;
+  }
+  assert.ok(Math.abs(out441 - Math.floor(44160 * 16000 / 44100)) <= 2, `44.1kHz 輸出應無漂移，實際 ${out441}`);
+});

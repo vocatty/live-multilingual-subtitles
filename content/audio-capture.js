@@ -3,7 +3,7 @@ import {
   computeRms,
   createChunker,
   createHybridVad,
-  downsampleToInt16,
+  createResampler,
   int16ToBase64,
 } from '../shared/pcm-vad.js';
 
@@ -22,6 +22,7 @@ export function createVideoAudioCapture({
   let currentBinding = null;
   let processorNode = null;
   let muteSinkGain = null;
+  let resampler = null;
   let lastVadPaused = false;
 
   const chunker = createChunker(AUDIO_CONFIG.SAMPLES_PER_CHUNK);
@@ -29,7 +30,10 @@ export function createVideoAudioCapture({
 
   function handleFloatSamples(samples, sourceSampleRate) {
     if (!active || paused) return;
-    const pcm16 = downsampleToInt16(samples, sourceSampleRate, AUDIO_CONFIG.TARGET_SAMPLE_RATE);
+    if (!resampler) {
+      resampler = createResampler(sourceSampleRate, AUDIO_CONFIG.TARGET_SAMPLE_RATE);
+    }
+    const pcm16 = resampler.push(samples);
     const chunks = chunker.push(pcm16);
 
     for (const chunk of chunks) {
@@ -95,6 +99,7 @@ export function createVideoAudioCapture({
       disconnectProcessor();
       chunker.reset();
       vad.reset();
+      resampler = null;
       lastVadPaused = false;
       paused = false;
 
@@ -110,6 +115,7 @@ export function createVideoAudioCapture({
       currentBinding = binding;
 
       const { audioCtx, sourceNode } = binding;
+      resampler = createResampler(audioCtx.sampleRate, AUDIO_CONFIG.TARGET_SAMPLE_RATE);
       if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
         await audioCtx.resume();
       }
@@ -123,14 +129,26 @@ export function createVideoAudioCapture({
           }
           const workletNode = new AudioWorkletNodeImpl(audioCtx, 'lbs-pcm-processor');
           workletNode.port.onmessage = (ev) => {
-            if (ev.data instanceof Float32Array) {
-              handleFloatSamples(ev.data, audioCtx.sampleRate);
+            const payload = ev?.data;
+            if (payload && ArrayBuffer.isView(payload) && payload.BYTES_PER_ELEMENT === 4) {
+              const view = new Float32Array(
+                payload.buffer,
+                payload.byteOffset,
+                Math.floor(payload.byteLength / 4),
+              );
+              handleFloatSamples(view, audioCtx.sampleRate);
             }
           };
+          // 透過靜音 GainNode 接至 destination 確保 AudioWorklet 持續被音訊圖拉取且不重疊原音
+          muteSinkGain = audioCtx.createGain();
+          muteSinkGain.gain.value = 0;
           sourceNode.connect(workletNode);
+          workletNode.connect(muteSinkGain);
+          muteSinkGain.connect(audioCtx.destination);
           processorNode = workletNode;
           useWorklet = true;
         } catch {
+          disconnectProcessor();
           useWorklet = false;
         }
       }
@@ -156,12 +174,14 @@ export function createVideoAudioCapture({
     pause() {
       paused = true;
       chunker.reset();
+      resampler?.reset();
     },
 
     resume() {
       if (!active) return;
       paused = false;
       vad.reset();
+      resampler?.reset();
       lastVadPaused = false;
     },
 
@@ -170,6 +190,7 @@ export function createVideoAudioCapture({
       paused = false;
       chunker.reset();
       vad.reset();
+      resampler?.reset();
       disconnectProcessor();
     },
   };
