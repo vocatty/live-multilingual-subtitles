@@ -1,0 +1,380 @@
+import { extApi } from '../shared/browser-api.js';
+import { DEFAULT_SETTINGS, MSG, STORAGE_KEYS } from '../shared/constants.js';
+import { createBudgetGuard, isQuotaOrAuthError } from '../shared/budget-guard.js';
+import {
+  buildTranslationRequest,
+  createTranslationQueue,
+  parseInteractionResponse,
+} from '../shared/translator-core.js';
+import { createLiveTranscribeSession } from './live-session.js';
+
+export function createBackgroundController({
+  storage,
+  runtime,
+  fetchImpl = globalThis.fetch?.bind(globalThis),
+  WebSocketImpl = globalThis.WebSocket,
+  nowFn = () => new Date(),
+}) {
+  const portsByTab = new Map();
+  let activeTabId = null;
+  let activeSession = null;
+  let sessionState = 'IDLE'; // IDLE | CONNECTING | ACTIVE | PAUSED | STOPPED | QUOTA_STOPPED
+  let nextSubtitleId = 1;
+  let lastPersistAt = 0;
+
+  let budgetGuard = createBudgetGuard({ nowFn });
+
+  const ready = (async () => {
+    const saved = await storage.local.get([STORAGE_KEYS.SETTINGS, STORAGE_KEYS.USAGE]);
+    budgetGuard = createBudgetGuard({
+      nowFn,
+      settings: { ...DEFAULT_SETTINGS, ...(saved?.[STORAGE_KEYS.SETTINGS] || {}) },
+      initialUsage: saved?.[STORAGE_KEYS.USAGE] || null,
+    });
+  })();
+
+  async function persistUsage(force = false) {
+    const now = Date.now();
+    if (!force && now - lastPersistAt < 3000) return;
+    lastPersistAt = now;
+    const snap = budgetGuard.getSnapshot();
+    await storage.local.set({ [STORAGE_KEYS.USAGE]: snap.usage });
+  }
+
+  function sendToTab(tabId, message) {
+    const port = portsByTab.get(tabId);
+    if (!port) return;
+    try {
+      port.postMessage(message);
+    } catch {
+      portsByTab.delete(tabId);
+    }
+  }
+
+  function stopActiveSession(nextState = 'STOPPED', reason = '') {
+    translationQueue.clear();
+    if (activeSession) {
+      activeSession.close();
+      activeSession = null;
+    }
+    const prevTabId = activeTabId;
+    activeTabId = null;
+    sessionState = nextState;
+
+    if (prevTabId !== null) {
+      if (nextState === 'QUOTA_STOPPED') {
+        sendToTab(prevTabId, {
+          type: MSG.QUOTA_STOPPED,
+          reason: reason || '已達 API 額度上限，已自動停止翻譯以避免額外費用',
+        });
+      } else {
+        sendToTab(prevTabId, {
+          type: MSG.STATUS_UPDATE,
+          status: nextState,
+          reason,
+        });
+      }
+    }
+    persistUsage(true);
+  }
+
+  function tripQuotaAndStop(reason) {
+    budgetGuard.tripQuotaExhausted(reason);
+    stopActiveSession('QUOTA_STOPPED', reason);
+  }
+
+  function handleBudgetResult(check) {
+    if (check.warning80 && activeTabId !== null) {
+      sendToTab(activeTabId, {
+        type: MSG.BUDGET_WARNING,
+        usageRatio: check.usageRatio,
+        message: '今日額度已達 80%，接近上限後將自動停止翻譯。',
+      });
+    }
+    if (!check.allowed) {
+      stopActiveSession('QUOTA_STOPPED', check.reason);
+      return false;
+    }
+    return true;
+  }
+
+  async function callTranslateApi({ text, history }) {
+    const snap = budgetGuard.getSnapshot();
+    const req = buildTranslationRequest({ text, history });
+    const res = await fetchImpl(req.url, {
+      method: 'POST',
+      headers: req.headers(snap.settings.apiKey),
+      body: JSON.stringify(req.body),
+    });
+
+    if (!res.ok) {
+      const bodyText = typeof res.text === 'function' ? await res.text() : '';
+      const err = new Error(bodyText || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    const json = await res.json();
+    return parseInteractionResponse(json);
+  }
+
+  const translationQueue = createTranslationQueue({
+    translateFn: callTranslateApi,
+    onResult(result) {
+      if (activeTabId === null) return;
+      if (!result.skipped) {
+        const check = budgetGuard.recordTranslationUsage(result.usage);
+        persistUsage(false);
+        if (!handleBudgetResult(check)) return;
+      }
+      sendToTab(activeTabId, {
+        type: MSG.SUBTITLE_TRANSLATED,
+        id: result.id,
+        translatedText: result.translatedText,
+        languageCode: result.languageCode,
+      });
+    },
+    onError(err) {
+      const classification = isQuotaOrAuthError({ status: err?.status, message: err?.message });
+      if (classification.isHardStop) {
+        tripQuotaAndStop(classification.reason);
+      }
+    },
+  });
+
+  function startSessionForTab(tabId) {
+    const snap = budgetGuard.getSnapshot();
+    if (!snap.settings.apiKey?.trim()) {
+      return { ok: false, error: '請先填入 Gemini API Key' };
+    }
+    const check = budgetGuard.canProceed();
+    if (!check.allowed) {
+      sessionState = 'QUOTA_STOPPED';
+      return { ok: false, error: check.reason };
+    }
+    if (!portsByTab.has(tabId)) {
+      return { ok: false, error: '請先開啟 YouTube 直播或影片分頁，並重新整理後再試' };
+    }
+
+    // 全域單例獨佔：自動停止先前分頁的會話
+    if (activeTabId !== null && activeTabId !== tabId) {
+      stopActiveSession('STOPPED', '已在其他分頁啟動翻譯');
+    } else if (activeSession) {
+      stopActiveSession('STOPPED', '重新啟動會話');
+    }
+
+    activeTabId = tabId;
+    sessionState = 'CONNECTING';
+    nextSubtitleId = 1;
+
+    activeSession = createLiveTranscribeSession({
+      apiKey: snap.settings.apiKey.trim(),
+      WebSocketImpl,
+      onStatusChange(wsState) {
+        if (activeTabId !== tabId) return;
+        if (wsState === 'READY') {
+          sessionState = 'ACTIVE';
+          sendToTab(tabId, { type: MSG.STATUS_UPDATE, status: 'ACTIVE' });
+        } else if (wsState === 'CONNECTING' || wsState === 'ROTATING' || wsState === 'RECONNECTING') {
+          sessionState = 'CONNECTING';
+          sendToTab(tabId, { type: MSG.STATUS_UPDATE, status: 'CONNECTING' });
+        }
+      },
+      onInterim({ text, languageCode }) {
+        if (activeTabId !== tabId) return;
+        sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text, languageCode });
+      },
+      onFinal({ text, languageCode }) {
+        if (activeTabId !== tabId) return;
+        const id = nextSubtitleId++;
+        sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text, languageCode });
+        translationQueue.enqueue({ id, text, languageCode });
+      },
+      onQuotaError(err) {
+        if (activeTabId !== tabId) return;
+        tripQuotaAndStop(err.reason);
+      },
+      onFatalError(err) {
+        if (activeTabId !== tabId) return;
+        stopActiveSession('STOPPED', err?.reason || '連線中斷');
+      },
+    });
+
+    activeSession.connect();
+    sendToTab(tabId, {
+      type: MSG.START_SESSION,
+      appearance: { fontSize: snap.settings.fontSize, opacity: snap.settings.opacity },
+    });
+    return { ok: true, status: sessionState };
+  }
+
+  async function testApiKey(apiKey) {
+    const trimmed = String(apiKey || '').trim();
+    if (!trimmed) return { ok: false, error: '請先輸入 API Key' };
+    try {
+      const req = buildTranslationRequest({ text: 'Hello' });
+      const res = await fetchImpl(req.url, {
+        method: 'POST',
+        headers: req.headers(trimmed),
+        body: JSON.stringify(req.body),
+      });
+      if (!res.ok) {
+        const txt = typeof res.text === 'function' ? await res.text() : '';
+        const info = isQuotaOrAuthError({ status: res.status, message: txt });
+        return { ok: false, error: info.reason || `連線失敗（HTTP ${res.status}）` };
+      }
+      return { ok: true, message: 'API Key 驗證成功，可正常連線' };
+    } catch (err) {
+      return { ok: false, error: `網路連線失敗：${err?.message || '未知錯誤'}` };
+    }
+  }
+
+  function getFullState() {
+    const snap = budgetGuard.getSnapshot();
+    return {
+      activeTabId,
+      sessionState,
+      ...snap,
+    };
+  }
+
+  runtime.onConnect.addListener((port) => {
+    if (port.name !== MSG.PORT_NAME) return;
+    const tabId = port.sender?.tab?.id;
+    if (tabId === undefined || tabId === null) return;
+
+    portsByTab.set(tabId, port);
+
+    port.onMessage.addListener((msg) => {
+      if (!msg || !msg.type) return;
+      if (msg.type === MSG.KEEPALIVE) return;
+
+      if (tabId !== activeTabId) return;
+
+      if (msg.type === MSG.AUDIO_CHUNK) {
+        const sent = activeSession?.sendAudioChunk(msg.data);
+        if (sent) {
+          const check = budgetGuard.recordAudioSeconds(Number(msg.durationSec) || 0.1);
+          persistUsage(false);
+          handleBudgetResult(check);
+        }
+        return;
+      }
+
+      if (msg.type === MSG.AUDIO_STREAM_END) {
+        activeSession?.sendAudioStreamEnd();
+        return;
+      }
+
+      if (msg.type === MSG.CLIENT_PAUSED) {
+        if (msg.disconnectWs && activeSession) {
+          activeSession.close();
+          activeSession = null;
+          sessionState = 'PAUSED';
+        }
+        return;
+      }
+
+      if (msg.type === MSG.CLIENT_RESUMED) {
+        if (sessionState === 'PAUSED' && !activeSession) {
+          const check = budgetGuard.canProceed();
+          if (!check.allowed) {
+            stopActiveSession('QUOTA_STOPPED', check.reason);
+            return;
+          }
+          startSessionForTab(tabId);
+        }
+        return;
+      }
+
+      if (msg.type === MSG.STOP_SESSION) {
+        stopActiveSession('STOPPED', msg.reason || '已停止翻譯');
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      if (portsByTab.get(tabId) === port) {
+        portsByTab.delete(tabId);
+      }
+      if (activeTabId === tabId) {
+        stopActiveSession('STOPPED', '分頁已關閉或重新載入');
+      }
+    });
+  });
+
+  async function handlePopupMessage(msg) {
+    await ready;
+    if (!msg || !msg.type) return undefined;
+
+    switch (msg.type) {
+      case MSG.GET_STATE:
+        return getFullState();
+
+      case MSG.START_SESSION:
+        return startSessionForTab(msg.tabId);
+
+      case MSG.STOP_SESSION:
+        stopActiveSession('STOPPED', '已手動停止翻譯');
+        return { ok: true, state: getFullState() };
+
+      case MSG.SAVE_SETTINGS: {
+        const next = msg.settings || {};
+        budgetGuard.updateSettings(next);
+        const snap = budgetGuard.getSnapshot();
+        await storage.local.set({
+          [STORAGE_KEYS.SETTINGS]: snap.settings,
+          [STORAGE_KEYS.USAGE]: snap.usage,
+        });
+        if (activeTabId !== null) {
+          sendToTab(activeTabId, {
+            type: MSG.APPEARANCE_UPDATE,
+            appearance: { fontSize: snap.settings.fontSize, opacity: snap.settings.opacity },
+          });
+        }
+        return { ok: true, state: getFullState() };
+      }
+
+      case MSG.RESET_USAGE: {
+        budgetGuard.resetDailyUsage();
+        await persistUsage(true);
+        if (sessionState === 'QUOTA_STOPPED') sessionState = 'IDLE';
+        return { ok: true, state: getFullState() };
+      }
+
+      case MSG.UNLOCK_QUOTA: {
+        budgetGuard.unlockQuota();
+        await persistUsage(true);
+        if (sessionState === 'QUOTA_STOPPED') sessionState = 'IDLE';
+        return { ok: true, state: getFullState() };
+      }
+
+      case MSG.TEST_API_KEY:
+        return testApiKey(msg.apiKey);
+
+      default:
+        return undefined;
+    }
+  }
+
+  runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (typeof sendResponse === 'function') {
+      handlePopupMessage(msg)
+        .then((res) => sendResponse(res))
+        .catch((err) => sendResponse({ ok: false, error: err?.message || '執行錯誤' }));
+      return true;
+    }
+    return handlePopupMessage(msg);
+  });
+
+  return {
+    ready,
+    getFullState,
+    stopActiveSession,
+  };
+}
+
+if (extApi?.runtime?.onConnect && extApi?.storage?.local) {
+  createBackgroundController({
+    storage: extApi.storage,
+    runtime: extApi.runtime,
+  });
+}
