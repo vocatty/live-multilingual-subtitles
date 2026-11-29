@@ -1,10 +1,13 @@
 import { extApi } from '../shared/browser-api.js';
-import { DEFAULT_SETTINGS, MSG, STORAGE_KEYS } from '../shared/constants.js';
+import { AUDIO_CONFIG, DEFAULT_SETTINGS, MSG, STORAGE_KEYS } from '../shared/constants.js';
 import { createBudgetGuard, isQuotaOrAuthError } from '../shared/budget-guard.js';
 import { resolveUiLanguage, t } from '../shared/i18n.js';
 import {
   buildTranslationRequest,
+  consumeTranslationStream,
+  createInterimSpeculator,
   createTranslationQueue,
+  isAlreadyTargetLanguage,
   parseTranslationResponse,
   resolveTranslatorConfig,
 } from '../shared/translator-core.js';
@@ -23,6 +26,9 @@ export function createBackgroundController({
   let sessionState = 'IDLE'; // IDLE | CONNECTING | ACTIVE | PAUSED | STOPPED | QUOTA_STOPPED
   let nextSubtitleId = 1;
   let lastPersistAt = 0;
+  let interimSpecInFlight = false;
+  let interimSpecGen = 0;
+  const interimSpeculator = createInterimSpeculator();
 
   let budgetGuard = createBudgetGuard({ nowFn });
 
@@ -60,6 +66,9 @@ export function createBackgroundController({
 
   function stopActiveSession(nextState = 'STOPPED', reason = '') {
     translationQueue.clear();
+    interimSpecGen += 1;
+    interimSpecInFlight = false;
+    interimSpeculator.reset();
     if (activeSession) {
       activeSession.close();
       activeSession = null;
@@ -105,7 +114,7 @@ export function createBackgroundController({
     return true;
   }
 
-  async function callTranslateApi({ text, history }) {
+  async function callTranslateApi({ id, text, history, onPartial }) {
     const snap = budgetGuard.getSnapshot();
     const cfg = resolveTranslatorConfig(snap.settings);
     const req = buildTranslationRequest({
@@ -115,6 +124,7 @@ export function createBackgroundController({
       model: cfg.model,
       baseUrl: cfg.baseUrl,
       targetLanguageLabel: cfg.targetLanguageLabel,
+      stream: true,
     });
     const res = await fetchImpl(req.url, {
       method: 'POST',
@@ -128,8 +138,62 @@ export function createBackgroundController({
       err.status = res.status;
       throw err;
     }
-    const json = await res.json();
-    return parseTranslationResponse(cfg.provider, json);
+    return consumeTranslationStream(cfg.provider, res, (partialText) => {
+      if (onPartial) {
+        onPartial(partialText);
+      } else if (id !== undefined && activeTabId !== null && partialText) {
+        sendToTab(activeTabId, {
+          type: MSG.SUBTITLE_TRANSLATED,
+          id,
+          translatedText: partialText,
+          isPartial: true,
+        });
+      }
+    });
+  }
+
+  function maybeSpeculateInterim(tabId, text, languageCode) {
+    const snap = budgetGuard.getSnapshot();
+    if (snap.settings.latencyMode !== 'low_latency') return;
+    if (snap.settings.displayMode === 'source_only') return;
+    if (interimSpecInFlight) return;
+
+    const cfg = resolveTranslatorConfig(snap.settings);
+    if (isAlreadyTargetLanguage(text, cfg.targetLanguageCode, languageCode)) {
+      sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM_TRANSLATED, translatedText: text });
+      return;
+    }
+    if (!interimSpeculator.shouldSpeculate(text)) return;
+
+    interimSpeculator.markTriggered(text);
+    interimSpecInFlight = true;
+    const myGen = interimSpecGen;
+
+    callTranslateApi({
+      text,
+      history: [],
+      onPartial(partialText) {
+        if (myGen !== interimSpecGen || activeTabId !== tabId || !partialText) return;
+        sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM_TRANSLATED, translatedText: partialText });
+      },
+    })
+      .then((res) => {
+        interimSpecInFlight = false;
+        const check = budgetGuard.recordTranslationUsage(res?.usage);
+        persistUsage(false);
+        if (!handleBudgetResult(check)) return;
+        if (myGen !== interimSpecGen || activeTabId !== tabId) return;
+        if (res?.text) {
+          sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM_TRANSLATED, translatedText: res.text });
+        }
+      })
+      .catch((err) => {
+        interimSpecInFlight = false;
+        const classification = isQuotaOrAuthError({ status: err?.status, message: err?.message });
+        if (classification.isHardStop) {
+          tripQuotaAndStop(classification.reason);
+        }
+      });
   }
 
   const translationQueue = createTranslationQueue({
@@ -165,7 +229,12 @@ export function createBackgroundController({
       return { ok: false, error: t(uiLang, 'bgNeedGeminiKey') };
     }
     const sourceOnly = snap.settings.displayMode === 'source_only';
-    if (!sourceOnly) {
+    const useUltraLiveTranslate =
+      !sourceOnly &&
+      snap.settings.latencyMode === 'ultra_live_translate' &&
+      snap.settings.targetLanguage !== 'custom';
+
+    if (!sourceOnly && !useUltraLiveTranslate) {
       const transCfg = resolveTranslatorConfig(snap.settings);
       if ((transCfg.provider === 'openai' || transCfg.provider === 'claude') && !transCfg.apiKey) {
         return { ok: false, error: t(uiLang, 'bgNeedProviderKey', { provider: transCfg.provider.toUpperCase() }) };
@@ -198,6 +267,8 @@ export function createBackgroundController({
 
     activeSession = createLiveTranscribeSession({
       apiKey: snap.settings.apiKey.trim(),
+      sessionMode: useUltraLiveTranslate ? 'live_translate' : 'transcribe',
+      targetLanguageCode: snap.settings.targetLanguage || 'zh-Hant',
       WebSocketImpl,
       onStatusChange(wsState) {
         if (activeTabId !== tabId) return;
@@ -212,14 +283,34 @@ export function createBackgroundController({
       onInterim({ text, languageCode }) {
         if (activeTabId !== tabId) return;
         sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text, languageCode });
+        maybeSpeculateInterim(tabId, text, languageCode);
       },
       onFinal({ text, languageCode }) {
         if (activeTabId !== tabId) return;
+        interimSpecGen += 1;
+        interimSpeculator.reset();
         const id = nextSubtitleId++;
         sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text, languageCode });
         const curSettings = budgetGuard.getSnapshot().settings;
         if (curSettings.displayMode !== 'source_only') {
           translationQueue.enqueue({ id, text, languageCode });
+        }
+      },
+      onLiveTranslation({ sourceText, targetText, languageCode, turnComplete }) {
+        if (activeTabId !== tabId) return;
+        if (!turnComplete) {
+          if (sourceText) {
+            sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text: sourceText, languageCode });
+          }
+          if (targetText) {
+            sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM_TRANSLATED, translatedText: targetText });
+          }
+          return;
+        }
+        const id = nextSubtitleId++;
+        sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text: sourceText || targetText, languageCode });
+        if (targetText) {
+          sendToTab(tabId, { type: MSG.SUBTITLE_TRANSLATED, id, translatedText: targetText, languageCode });
         }
       },
       onQuotaError(err) {
@@ -233,9 +324,13 @@ export function createBackgroundController({
     });
 
     activeSession.connect();
+    const vadSilenceEndMs = snap.settings.latencyMode === 'standard'
+      ? AUDIO_CONFIG.SILENCE_END_MS
+      : AUDIO_CONFIG.LOW_LATENCY_SILENCE_END_MS;
     sendToTab(tabId, {
       type: MSG.START_SESSION,
       preserveSubtitles,
+      vadSilenceEndMs,
       appearance: {
         fontSize: snap.settings.fontSize,
         opacity: snap.settings.opacity,

@@ -175,3 +175,51 @@ test('暫時性斷線 (Code 1006) 最多重試 2 次，第 3 次失敗即停止�
   assert.equal(instances.length, 3);
   assert.equal(fatals.length, 1);
 });
+
+test('極速同聲傳譯模式 (live-translate)：setup 帶 translationConfig 與 targetLanguageCode，即時分派原文與口譯字幕', () => {
+  const { FakeWebSocket, instances } = createFakeWebSocketClass();
+  const events = [];
+
+  const session = createLiveTranscribeSession({
+    apiKey: 'KEY_LT',
+    sessionMode: 'live_translate',
+    targetLanguageCode: 'zh-Hant',
+    WebSocketImpl: FakeWebSocket,
+    onInterim: (x) => events.push({ kind: 'interim', ...x }),
+    onFinal: (x) => events.push({ kind: 'final', ...x }),
+    onLiveTranslation: (x) => events.push({ kind: 'live_translation', ...x }),
+    onQuotaError: () => {},
+    onFatalError: () => {},
+  });
+
+  session.connect();
+  instances[0].open();
+  const setup = instances[0].sent[0].setup;
+  assert.equal(setup.model, 'models/gemini-3.5-live-translate-preview');
+  assert.deepEqual(setup.generationConfig.responseModalities, ['AUDIO']);
+  assert.deepEqual(setup.generationConfig.translationConfig, {
+    targetLanguageCode: 'zh-Hant',
+    echoTargetLanguage: true,
+  });
+  assert.ok(setup.inputAudioTranscription);
+  assert.ok(setup.outputAudioTranscription);
+
+  instances[0].receive({ setupComplete: {} });
+  instances[0].receive({
+    serverContent: {
+      inputTranscription: { text: 'Hello everyone', languageCode: 'en' },
+      outputTranscription: { text: '大家好' },
+    },
+  });
+  instances[0].receive({
+    serverContent: {
+      outputTranscription: { text: '，歡迎收看！' },
+      turnComplete: true,
+    },
+  });
+
+  assert.equal(events.filter((e) => e.kind === 'live_translation').length, 2);
+  assert.equal(events[1].targetText, '大家好，歡迎收看！');
+  assert.equal(events[1].turnComplete, true);
+  session.close();
+});

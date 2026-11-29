@@ -4,11 +4,14 @@ import { createRingBuffer } from '../shared/pcm-vad.js';
 
 export function createLiveTranscribeSession({
   apiKey,
+  sessionMode = 'transcribe', // 'transcribe' | 'live_translate'
+  targetLanguageCode = 'zh-Hant',
   WebSocketImpl = globalThis.WebSocket,
   reconnectIntervalMs = 540_000, // 9 分鐘（低於 10 分鐘連線上限）
   retryDelaysMs = [1000, 3000],
   onInterim,
   onFinal,
+  onLiveTranslation,
   onQuotaError,
   onFatalError,
   onStatusChange,
@@ -19,6 +22,9 @@ export function createLiveTranscribeSession({
   let retryTimer = null;
   let retryCount = 0;
   let manualClosed = false;
+  let liveTurnSource = '';
+  let liveTurnTarget = '';
+  let liveTurnLang = null;
 
   const ringBuffer = createRingBuffer(
     Math.floor(AUDIO_CONFIG.RING_BUFFER_MS / AUDIO_CONFIG.CHUNK_MS),
@@ -120,6 +126,37 @@ export function createLiveTranscribeSession({
     const content = msg.serverContent;
     if (!content) return;
 
+    if (sessionMode === 'live_translate') {
+      let changed = false;
+      if (content.inputTranscription?.text) {
+        liveTurnSource += content.inputTranscription.text;
+        if (content.inputTranscription.languageCode) {
+          liveTurnLang = content.inputTranscription.languageCode;
+        }
+        changed = true;
+      }
+      if (content.outputTranscription?.text) {
+        liveTurnTarget += content.outputTranscription.text;
+        changed = true;
+      }
+      const turnComplete = Boolean(content.turnComplete);
+      if (changed || (turnComplete && (liveTurnSource || liveTurnTarget))) {
+        const snapshot = {
+          sourceText: liveTurnSource.trim(),
+          targetText: liveTurnTarget.trim(),
+          languageCode: liveTurnLang,
+          turnComplete,
+        };
+        if (turnComplete) {
+          liveTurnSource = '';
+          liveTurnTarget = '';
+          liveTurnLang = null;
+        }
+        onLiveTranslation?.(snapshot);
+      }
+      return;
+    }
+
     if (content.interimInputTranscription?.text) {
       onInterim?.({
         text: content.interimInputTranscription.text,
@@ -133,6 +170,37 @@ export function createLiveTranscribeSession({
         languageCode: content.inputTranscription.languageCode || null,
       });
     }
+  }
+
+  function buildSetupPayload() {
+    if (sessionMode === 'live_translate') {
+      return {
+        setup: {
+          model: `models/${MODELS.LIVE_TRANSLATE}`,
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            translationConfig: {
+              targetLanguageCode: targetLanguageCode || 'zh-Hant',
+              echoTargetLanguage: true,
+            },
+          },
+        },
+      };
+    }
+    return {
+      setup: {
+        model: `models/${MODELS.TRANSCRIBE_LIVE}`,
+        generationConfig: {
+          responseModalities: ['TEXT'],
+        },
+        inputAudioTranscription: {
+          languageCodes: [],
+          mode: 'VERBATIM',
+        },
+      },
+    };
   }
 
   function openSocket() {
@@ -152,18 +220,7 @@ export function createLiveTranscribeSession({
 
     socket.onopen = () => {
       if (ws !== socket || manualClosed) return;
-      sendJson(socket, {
-        setup: {
-          model: `models/${MODELS.TRANSCRIBE_LIVE}`,
-          generationConfig: {
-            responseModalities: ['TEXT'],
-          },
-          inputAudioTranscription: {
-            languageCodes: [],
-            mode: 'VERBATIM',
-          },
-        },
-      });
+      sendJson(socket, buildSetupPayload());
     };
 
     socket.onmessage = (event) => {

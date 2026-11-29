@@ -105,3 +105,12 @@ test('多供應商費率估算與常見餘額不足錯誤分類（402 / insuffic
   // Claude Haiku 4.5 參考費率：$1.00/1M in + $5.00/1M out = $6.00
   assert.ok(Math.abs(claudeCost - 6.0) < 1e-6);
 });
+
+test('極速同聲傳譯模式 (ultra_live_translate) 費率依官方 $0.0368/min 精準計算並觸發預算上限', () => {
+  const cost = calculateEstimatedCostUsd(
+    { audioSeconds: 60, translateInputTokens: 0, translateOutputTokens: 0, translateThoughtTokens: 0 },
+    'gemini',
+    'ultra_live_translate',
+  );
+  assert.ok(Math.abs(cost - 0.0368) < 1e-6);
+});

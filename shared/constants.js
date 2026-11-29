@@ -1,5 +1,6 @@
 export const MODELS = Object.freeze({
   TRANSCRIBE_LIVE: 'gemini-3.5-transcribe-live',
+  LIVE_TRANSLATE: 'gemini-3.5-live-translate-preview',
   TRANSLATE_TEXT: 'gemini-3.5-flash-lite',
 });
 
@@ -67,6 +68,7 @@ export const AUDIO_CONFIG = Object.freeze({
   CHUNK_MS: 100,
   SAMPLES_PER_CHUNK: 1600,
   SILENCE_END_MS: 800,
+  LOW_LATENCY_SILENCE_END_MS: 400,
   SILENCE_PAUSE_MS: 2000,
   RING_BUFFER_MS: 2000,
   RMS_THRESHOLD: 0.008,
@@ -74,6 +76,7 @@ export const AUDIO_CONFIG = Object.freeze({
 
 export const PRICING = Object.freeze({
   TRANSCRIBE_PER_MIN_USD: 0.009,
+  LIVE_TRANSLATE_PER_MIN_USD: 0.0368,
   TRANSLATE_INPUT_PER_1M_USD: 0.30,
   TRANSLATE_OUTPUT_PER_1M_USD: 2.50,
 });
@@ -81,6 +84,7 @@ export const PRICING = Object.freeze({
 export const DEFAULT_SETTINGS = Object.freeze({
   uiLanguage: 'auto', // 'auto' | 'zh-Hant' | 'zh-Hans' | 'en' | 'ja' | 'ko'
   apiKey: '', // Gemini API Key（用於語音轉錄；翻譯供應商為 gemini 時自動共用）
+  latencyMode: 'low_latency', // 'low_latency' | 'standard' | 'ultra_live_translate'
   translatorProvider: 'gemini', // 'gemini' | 'openai' | 'claude' | 'openai_compatible'
   translatorApiKey: '',
   translatorModel: '',
@@ -111,6 +115,7 @@ export const MSG = Object.freeze({
   START_SESSION: 'START_SESSION',
   STOP_SESSION: 'STOP_SESSION',
   SUBTITLE_INTERIM: 'SUBTITLE_INTERIM',
+  SUBTITLE_INTERIM_TRANSLATED: 'SUBTITLE_INTERIM_TRANSLATED',
   SUBTITLE_FINAL: 'SUBTITLE_FINAL',
   SUBTITLE_TRANSLATED: 'SUBTITLE_TRANSLATED',
   STATUS_UPDATE: 'STATUS_UPDATE',

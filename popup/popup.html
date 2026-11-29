@@ -74,6 +74,17 @@
           <span data-i18n="labelCustomTargetLang">自訂目標語言名稱</span>
           <input id="customTargetLanguage" type="text" data-i18n-placeholder="phCustomTargetLang" placeholder="例如：粵語、印尼文、義大利文">
         </label>
+        <label id="latencyModeField" class="field full">
+          <span data-i18n="labelLatencyMode">延遲與翻譯引擎模式</span>
+          <select id="latencyMode">
+            <option value="low_latency" data-i18n="optLatencyLow">低延遲模式（草稿搶跑＋串流，支援全部模型）</option>
+            <option value="standard" data-i18n="optLatencyStandard">省額度標準模式（僅翻定稿＋串流）</option>
+            <option value="ultra_live_translate" data-i18n="optLatencyUltra">極速同聲傳譯（Gemini Live Translate，~1 秒，費率約 4 倍）</option>
+          </select>
+        </label>
+        <p id="ultraLiveHint" class="hint full" data-i18n="hintUltraLive" hidden>
+          極速模式由 Gemini Live Translate 單線直譯，不需額外文字翻譯模型；若選自訂語言將自動改用低延遲模式。
+        </p>
         <label class="field">
           <span data-i18n="labelFontSize">字體大小</span>
           <select id="fontSize">

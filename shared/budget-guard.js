@@ -21,9 +21,12 @@ export function createEmptyUsage(dateKey) {
   };
 }
 
-export function calculateEstimatedCostUsd(usage, provider = 'gemini') {
+export function calculateEstimatedCostUsd(usage, provider = 'gemini', latencyMode = 'low_latency') {
   const rates = TRANSLATOR_PROVIDERS[provider] || TRANSLATOR_PROVIDERS.gemini;
-  const audioCost = ((usage.audioSeconds || 0) / 60) * PRICING.TRANSCRIBE_PER_MIN_USD;
+  const audioRatePerMin = latencyMode === 'ultra_live_translate'
+    ? PRICING.LIVE_TRANSLATE_PER_MIN_USD
+    : PRICING.TRANSCRIBE_PER_MIN_USD;
+  const audioCost = ((usage.audioSeconds || 0) / 60) * audioRatePerMin;
   const inputCost = ((usage.translateInputTokens || 0) / 1_000_000) * rates.inputPer1MUsd;
   const outputTokens = (usage.translateOutputTokens || 0) + (usage.translateThoughtTokens || 0);
   const outputCost = (outputTokens / 1_000_000) * rates.outputPer1MUsd;
@@ -73,7 +76,8 @@ export function createBudgetGuard(options = {}) {
     if (settings.mode === 'budget') {
       const maxUsd = Number(settings.dailyMaxUsd);
       if (!Number.isFinite(maxUsd) || maxUsd <= 0) return 1;
-      return calculateEstimatedCostUsd(usage, settings.translatorProvider) / maxUsd;
+      const effectiveLatency = settings.displayMode === 'source_only' ? 'standard' : settings.latencyMode;
+      return calculateEstimatedCostUsd(usage, settings.translatorProvider, effectiveLatency) / maxUsd;
     }
 
     const maxMin = Number(settings.dailyMaxMinutes);
@@ -181,7 +185,8 @@ export function createBudgetGuard(options = {}) {
     getSnapshot() {
       ensureCurrentDay();
       const usageRatio = computeUsageRatio();
-      const estimatedCostUsd = calculateEstimatedCostUsd(usage, settings.translatorProvider);
+      const effectiveLatency = settings.displayMode === 'source_only' ? 'standard' : settings.latencyMode;
+      const estimatedCostUsd = calculateEstimatedCostUsd(usage, settings.translatorProvider, effectiveLatency);
       let status = 'OK';
       if (usage.quotaExhausted) status = 'QUOTA_EXHAUSTED';
       else if (usageRatio >= 1) status = 'LIMIT_REACHED';

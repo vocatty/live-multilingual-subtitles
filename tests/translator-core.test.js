@@ -200,3 +200,89 @@ test('多供應商翻譯器：支援 Gemini / OpenAI / Claude / OpenAI 相容端
   assert.equal(isAlreadyTargetLanguage('大家好今天天氣真好', 'zh-Hant', ''), true);
   assert.equal(isAlreadyTargetLanguage('大家好今天天氣真好', 'en', 'zh-TW'), false);
 });
+
+test('SSE 串流翻譯解析器：支援 Gemini / OpenAI / Claude 三大供應商逐字增量回調與 usage 彙整', async () => {
+  const { buildTranslationRequest, consumeTranslationStream } = await import('../shared/translator-core.js');
+
+  function makeSseResponse(chunks) {
+    const encoder = new TextEncoder();
+    let idx = 0;
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'text/event-stream' : null) },
+      body: {
+        getReader() {
+          return {
+            async read() {
+              if (idx >= chunks.length) return { done: true, value: undefined };
+              return { done: false, value: encoder.encode(chunks[idx++]) };
+            },
+          };
+        },
+      },
+    };
+  }
+
+  // 1. Gemini Interactions SSE
+  const gReq = buildTranslationRequest({ text: 'Hi', provider: 'gemini', stream: true });
+  assert.ok(gReq.url.includes('alt=sse'));
+  assert.equal(gReq.body.stream, true);
+  const gDeltas = [];
+  const gRes = await consumeTranslationStream('gemini', makeSseResponse([
+    'event: step.delta\ndata: {"event_type":"step.delta","delta":{"type":"text","text":"哈囉"}}\n\n',
+    'event: step.delta\ndata: {"event_type":"step.delta","delta":{"type":"text","text":"大家好"}}\n\n',
+    'event: interaction.completed\ndata: {"event_type":"interaction.completed","interaction":{"usage":{"total_input_tokens":15,"total_output_tokens":6,"total_thought_tokens":2}}}\n\n',
+  ]), (partial) => gDeltas.push(partial));
+  assert.deepEqual(gDeltas, ['哈囉', '哈囉大家好']);
+  assert.equal(gRes.text, '哈囉大家好');
+  assert.deepEqual(gRes.usage, { inputTokens: 15, outputTokens: 6, thoughtTokens: 2 });
+
+  // 2. OpenAI SSE
+  const oReq = buildTranslationRequest({ text: 'Hi', provider: 'openai', stream: true });
+  assert.equal(oReq.body.stream, true);
+  const oDeltas = [];
+  const oRes = await consumeTranslationStream('openai', makeSseResponse([
+    'data: {"choices":[{"delta":{"content":"早"}}]}\n\n',
+    'data: {"choices":[{"delta":{"content":"安！"}}]}\n\n',
+    'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4}}\n\n',
+    'data: [DONE]\n\n',
+  ]), (partial) => oDeltas.push(partial));
+  assert.deepEqual(oDeltas, ['早', '早安！']);
+  assert.equal(oRes.text, '早安！');
+  assert.deepEqual(oRes.usage, { inputTokens: 12, outputTokens: 4, thoughtTokens: 0 });
+
+  // 3. Claude SSE
+  const cReq = buildTranslationRequest({ text: 'Hi', provider: 'claude', stream: true });
+  assert.equal(cReq.body.stream, true);
+  const cDeltas = [];
+  const cRes = await consumeTranslationStream('claude', makeSseResponse([
+    'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":20}}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"謝謝"}}\n\n',
+    'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"收看"}}\n\n',
+    'event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":8}}\n\n',
+  ]), (partial) => cDeltas.push(partial));
+  assert.deepEqual(cDeltas, ['謝謝', '謝謝收看']);
+  assert.equal(cRes.text, '謝謝收看');
+  assert.deepEqual(cRes.usage, { inputTokens: 20, outputTokens: 8, thoughtTokens: 0 });
+});
+
+test('草稿搶跑節流器：具停頓標點或字數達標且間隔足夠時觸發預覽翻譯，否則防抖省額度', async () => {
+  const { createInterimSpeculator } = await import('../shared/translator-core.js');
+  let now = 1000;
+  const spec = createInterimSpeculator({ nowFn: () => now, minIntervalMs: 500, minChars: 14 });
+
+  // 太短不觸發
+  assert.equal(spec.shouldSpeculate('Hello'), false);
+  // 含句中停頓標點且夠長 -> 立刻觸發
+  assert.equal(spec.shouldSpeculate('Hello everyone,'), true);
+  spec.markTriggered('Hello everyone,');
+  // 間隔不足 500ms -> 不重複觸發
+  now += 200;
+  assert.equal(spec.shouldSpeculate('Hello everyone, welcome to the'), false);
+  // 超過 500ms 且增長 >= 4 字元 -> 再次觸發
+  now += 400;
+  assert.equal(spec.shouldSpeculate('Hello everyone, welcome to the livestream'), true);
+  spec.reset();
+  assert.equal(spec.shouldSpeculate('Hello everyone,'), true);
+});

@@ -26,7 +26,7 @@ export function createVideoAudioCapture({
   let lastVadPaused = false;
 
   const chunker = createChunker(AUDIO_CONFIG.SAMPLES_PER_CHUNK);
-  const vad = createHybridVad();
+  let vad = createHybridVad();
 
   function handleFloatSamples(samples, sourceSampleRate) {
     if (!active || paused) return;
@@ -92,13 +92,17 @@ export function createVideoAudioCapture({
   }
 
   return {
-    async start(videoElement) {
+    async start(videoElement, startOptions = {}) {
       if (!videoElement) throw new Error('找不到 YouTube 影片元素');
       if (!AudioContextImpl) throw new Error('瀏覽器不支援 Web Audio API');
 
       disconnectProcessor();
       chunker.reset();
-      vad.reset();
+      vad = createHybridVad(
+        Number.isFinite(startOptions.silenceEndMs)
+          ? { silenceEndMs: startOptions.silenceEndMs }
+          : undefined,
+      );
       resampler = null;
       lastVadPaused = false;
       paused = false;

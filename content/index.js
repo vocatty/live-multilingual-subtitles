@@ -116,7 +116,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     if (clearText) overlay?.clear();
   }
 
-  async function startLocalCapture(appearance, preserveSubtitles = false) {
+  async function startLocalCapture(appearance, preserveSubtitles = false, vadSilenceEndMs = undefined) {
     if (appearance?.uiLang) currentUiLang = appearance.uiLang;
     const video = document.querySelector('#movie_player video') || document.querySelector('video');
     if (!video) {
@@ -147,7 +147,7 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
     }
 
     try {
-      await audioCapture.start(video);
+      await audioCapture.start(video, { silenceEndMs: vadSilenceEndMs });
       sessionActive = true;
       userWantedActive = true;
       wsPausedInBackground = false;
@@ -171,10 +171,13 @@ if (extApi?.runtime?.connect && !globalThis.__lbsContentInitialized) {
       if (!msg?.type) return;
       switch (msg.type) {
         case MSG.START_SESSION:
-          startLocalCapture(msg.appearance, Boolean(msg.preserveSubtitles));
+          startLocalCapture(msg.appearance, Boolean(msg.preserveSubtitles), msg.vadSilenceEndMs);
           break;
         case MSG.SUBTITLE_INTERIM:
           ensureOverlay().setInterim(msg.text, msg.languageCode);
+          break;
+        case MSG.SUBTITLE_INTERIM_TRANSLATED:
+          ensureOverlay().setInterimTranslation(msg.translatedText);
           break;
         case MSG.SUBTITLE_FINAL:
           ensureOverlay().addFinal(msg.id, msg.text, msg.languageCode);

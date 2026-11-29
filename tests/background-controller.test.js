@@ -330,3 +330,48 @@ test('僅原文字幕模式 (source_only)：不呼叫翻譯 API、不檢查翻�
   assert.equal(port.posted.some((m) => m.type === MSG.SUBTITLE_TRANSLATED), false);
   ctrl.stopActiveSession();
 });
+
+test('Background 極速同聲傳譯模式 (ultra_live_translate)：走單連線直譯且不呼叫額外文字翻譯 API', async () => {
+  const env = createMockEnv();
+  await env.storage.local.set({
+    [STORAGE_KEYS.SETTINGS]: {
+      apiKey: 'GEMINI_KEY',
+      latencyMode: 'ultra_live_translate',
+      targetLanguage: 'zh-Hant',
+      displayMode: 'bilingual',
+      mode: 'free',
+      dailyMaxMinutes: 60,
+      dailyMaxRequests: 800,
+    },
+  });
+
+  let fetchCalls = 0;
+  const ctrl = createBackgroundController({
+    storage: env.storage,
+    runtime: env.runtime,
+    WebSocketImpl: env.FakeWebSocket,
+    fetchImpl: async () => { fetchCalls += 1; return { ok: true, status: 200, json: async () => ({}) }; },
+    nowFn: () => new Date('2026-11-29T12:00:00'),
+  });
+  await ctrl.ready;
+
+  const port = env.createFakePort(505);
+  const startRes = await env.runtime.sendPopupMessage({ type: MSG.START_SESSION, tabId: 505 });
+  assert.equal(startRes.ok, true);
+
+  env.wsInstances[0].open();
+  assert.equal(env.wsInstances[0].sent[0].setup.model, 'models/gemini-3.5-live-translate-preview');
+  env.wsInstances[0].receive({ setupComplete: {} });
+  env.wsInstances[0].receive({
+    serverContent: {
+      inputTranscription: { text: 'Good morning', languageCode: 'en' },
+      outputTranscription: { text: '早安' },
+      turnComplete: true,
+    },
+  });
+
+  assert.equal(fetchCalls, 0);
+  assert.ok(port.posted.some((m) => m.type === MSG.SUBTITLE_FINAL && m.text === 'Good morning'));
+  assert.ok(port.posted.some((m) => m.type === MSG.SUBTITLE_TRANSLATED && m.translatedText === '早安'));
+  ctrl.stopActiveSession();
+});

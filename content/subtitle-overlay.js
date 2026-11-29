@@ -90,9 +90,19 @@ export function createSubtitleOverlay(playerContainer) {
     lineHeight: '1.35',
   });
 
+  const interimTransEl = document.createElement('div');
+  Object.assign(interimTransEl.style, {
+    display: 'none',
+    color: '#bae6fd',
+    fontStyle: 'italic',
+    fontWeight: '600',
+    lineHeight: '1.4',
+  });
+
   box.appendChild(dragHandle);
   box.appendChild(listEl);
   box.appendChild(interimEl);
+  box.appendChild(interimTransEl);
   root.appendChild(banner);
   root.appendChild(box);
 
@@ -131,6 +141,7 @@ export function createSubtitleOverlay(playerContainer) {
   const entries = []; // { id, sourceText, languageCode, translatedText }
   let interimText = '';
   let interimLang = '';
+  let interimTranslatedText = '';
   let appearance = {
     fontSize: 'medium',
     opacity: 0.8,
@@ -216,7 +227,19 @@ export function createSubtitleOverlay(playerContainer) {
       interimEl.textContent = '';
     }
 
-    const hasContent = renderedRows > 0 || (!translatedOnly && Boolean(interimText));
+    if (!sourceOnly && interimTranslatedText) {
+      interimTransEl.style.display = 'block';
+      interimTransEl.style.fontSize = scale.target;
+      interimTransEl.textContent = interimTranslatedText;
+    } else {
+      interimTransEl.style.display = 'none';
+      interimTransEl.textContent = '';
+    }
+
+    const hasContent =
+      renderedRows > 0 ||
+      (!translatedOnly && Boolean(interimText)) ||
+      (!sourceOnly && Boolean(interimTranslatedText));
     box.style.display = hasContent ? 'flex' : 'none';
     if (hasContent) scheduleFade();
   }
@@ -228,9 +251,15 @@ export function createSubtitleOverlay(playerContainer) {
       render();
     },
 
+    setInterimTranslation(translatedText) {
+      interimTranslatedText = String(translatedText || '').trim();
+      render();
+    },
+
     addFinal(id, text, lang = '') {
       interimText = '';
       interimLang = '';
+      interimTranslatedText = '';
       entries.push({
         id,
         sourceText: String(text || '').trim(),
@@ -273,6 +302,7 @@ export function createSubtitleOverlay(playerContainer) {
       entries.length = 0;
       interimText = '';
       interimLang = '';
+      interimTranslatedText = '';
       render();
     },
 

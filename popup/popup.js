@@ -17,6 +17,9 @@ const el = {
   targetLanguage: document.getElementById('targetLanguage'),
   customLanguageField: document.getElementById('customLanguageField'),
   customTargetLanguage: document.getElementById('customTargetLanguage'),
+  latencyModeField: document.getElementById('latencyModeField'),
+  latencyMode: document.getElementById('latencyMode'),
+  ultraLiveHint: document.getElementById('ultraLiveHint'),
   fontSize: document.getElementById('fontSize'),
   opacityLabel: document.getElementById('opacityLabel'),
   opacity: document.getElementById('opacity'),
@@ -71,9 +74,13 @@ function syncModeVisibility(mode) {
 
 function syncDisplayModeUI() {
   const sourceOnly = el.displayMode.value === 'source_only';
+  const isUltraLive = !sourceOnly && el.latencyMode.value === 'ultra_live_translate' && el.targetLanguage.value !== 'custom';
   el.targetLanguageField.classList.toggle('is-dimmed', sourceOnly);
   el.targetLanguage.disabled = sourceOnly;
-  el.translatorSection.classList.toggle('is-dimmed', sourceOnly);
+  el.latencyModeField.classList.toggle('is-dimmed', sourceOnly);
+  el.latencyMode.disabled = sourceOnly;
+  el.ultraLiveHint.hidden = sourceOnly || el.latencyMode.value !== 'ultra_live_translate';
+  el.translatorSection.classList.toggle('is-dimmed', sourceOnly || isUltraLive);
   el.customLanguageField.hidden = sourceOnly || el.targetLanguage.value !== 'custom';
 }
 
@@ -122,6 +129,7 @@ function applyUiLanguage(uiLangPref) {
 
 async function ensureCustomOriginPermission(settings) {
   if (settings.displayMode === 'source_only') return true;
+  if (settings.latencyMode === 'ultra_live_translate' && settings.targetLanguage !== 'custom') return true;
   if (settings.translatorProvider !== 'openai_compatible') return true;
   const raw = String(settings.translatorBaseUrl || '').trim();
   if (!raw) return true;
@@ -220,6 +228,7 @@ function renderState(state) {
   el.displayMode.value = settings.displayMode || 'bilingual';
   el.targetLanguage.value = settings.targetLanguage || 'zh-Hant';
   el.customTargetLanguage.value = settings.customTargetLanguage || '';
+  el.latencyMode.value = settings.latencyMode || 'low_latency';
   el.fontSize.value = settings.fontSize || 'medium';
   el.opacity.value = settings.opacity;
 
@@ -246,6 +255,7 @@ function collectSettingsFromForm() {
   return {
     uiLanguage: el.uiLanguage.value || 'auto',
     apiKey: el.apiKey.value.trim(),
+    latencyMode: el.latencyMode.value || 'low_latency',
     translatorProvider: el.translatorProvider.value || 'gemini',
     translatorApiKey: el.translatorApiKey.value.trim(),
     translatorModel: el.translatorModel.value.trim(),
@@ -340,6 +350,7 @@ for (const r of el.modeRadios) {
 
 el.displayMode.addEventListener('change', syncDisplayModeUI);
 el.targetLanguage.addEventListener('change', syncDisplayModeUI);
+el.latencyMode.addEventListener('change', syncDisplayModeUI);
 el.translatorProvider.addEventListener('change', () => syncProviderUI(el.translatorProvider.value));
 el.opacity.addEventListener('input', updateOpacityLabel);
 

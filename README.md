@@ -12,6 +12,10 @@
   - **雙語字幕（原文＋譯文）**
   - **僅顯示翻譯字幕**
   - **僅即時原文字幕（不翻譯）**：完全不呼叫文字翻譯 LLM，零翻譯費用與零翻譯延遲，只靠即時語音轉錄即可顯示字幕。
+- **三種延遲與翻譯引擎模式**：
+  - **低延遲模式（預設）**：400ms 快速斷句 VAD ＋ 草稿句中搶跑預覽翻譯 ＋ 全供應商 SSE 串流逐字輸出，體感約 1.0–1.8 秒且支援所有翻譯模型。
+  - **省額度標準模式**：800ms 斷句，只翻譯定稿句＋SSE 串流，最節省翻譯請求次數。
+  - **極速同聲傳譯模式（`gemini-3.5-live-translate-preview`）**：單條 WebSocket 邊聽邊譯，體感約 0.8–1.3 秒（不需額外文字翻譯模型，付費層參考費率約 \$0.0368/分，Free Tier 免費）。
 - **多供應商翻譯引擎**：
   - **語音辨識（聽直播）**：使用 `gemini-3.5-transcribe-live`（支援 80+ 語言自動偵測，支援 Google AI Studio 免費額度）。
   - **文字翻譯（自由選用）**：
@@ -50,8 +54,8 @@ npm run package
 ```
 
 執行 `npm run package` 後會在 `dist/` 產出：
-- `dist/live-bilingual-subtitles-firefox-v1.2.0.zip`（上傳 Firefox AMO）
-- `dist/live-bilingual-subtitles-chrome-v1.2.0.zip`（上傳 Chrome Web Store）
+- `dist/live-bilingual-subtitles-firefox-v1.3.0.zip`（上傳 Firefox AMO）
+- `dist/live-bilingual-subtitles-chrome-v1.3.0.zip`（上傳 Chrome Web Store）
 - `dist/chrome/`（Chrome 本地試用目錄）
 
 ---
