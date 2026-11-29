@@ -103,12 +103,40 @@
     <section class="card">
       <h2 data-i18n="secApiAndModel">API 與翻譯模型設定</h2>
       <label class="field full">
-        <span data-i18n="labelSpeechKey">① 語音辨識 Key（Gemini Live Transcribe，必填）</span>
+        <span data-i18n="labelSttProvider">① 語音辨識引擎</span>
+        <select id="sttProvider">
+          <option value="gemini" data-i18n="optSttGemini">Google Gemini Live Transcribe（雲端串流，預設）</option>
+          <option value="openai_compatible" data-i18n="optSttLocal">本機／區網／相容 Whisper（/audio/transcriptions）</option>
+        </select>
+      </label>
+
+      <label id="geminiSttFields" class="field full">
+        <span data-i18n="labelSpeechKey">① 語音辨識 Key（Gemini Live Transcribe）</span>
         <div class="api-row">
           <input id="apiKey" type="password" data-i18n-placeholder="phGeminiKey" placeholder="貼上你的 Gemini API Key" autocomplete="off">
           <button id="testKeyBtn" class="btn-secondary" type="button" data-i18n="btnTest">測試</button>
         </div>
       </label>
+
+      <div id="localSttFields" class="translator-section" hidden>
+        <label class="field full">
+          <span data-i18n="labelSttBaseUrl">語音辨識 Base URL（支援本機與區網 IP）</span>
+          <input id="sttBaseUrl" type="url" placeholder="http://192.168.1.50:8000/v1">
+        </label>
+        <div class="field-grid">
+          <label class="field full">
+            <span data-i18n="labelSttKey">語音辨識 API Key（本機 Whisper 可留空）</span>
+            <div class="api-row">
+              <input id="sttApiKey" type="password" placeholder="Optional" autocomplete="off">
+              <button id="testSttBtn" class="btn-secondary" type="button" data-i18n="btnTestStt">測試語音</button>
+            </div>
+          </label>
+          <label class="field full">
+            <span data-i18n="labelSttModel">語音模型名稱（留空預設 whisper-1）</span>
+            <input id="sttModel" type="text" placeholder="Systran/faster-whisper-small">
+          </label>
+        </div>
+      </div>
 
       <div id="translatorSection" class="translator-section">
         <label class="field full">
@@ -123,7 +151,7 @@
 
         <label id="translatorBaseUrlField" class="field full" hidden>
           <span data-i18n="labelBaseUrl">自訂端點 Base URL</span>
-          <input id="translatorBaseUrl" type="url" placeholder="https://api.deepseek.com/v1">
+          <input id="translatorBaseUrl" type="url" placeholder="http://192.168.1.50:11434/v1 或 https://api.deepseek.com/v1">
         </label>
 
         <div class="field-grid">

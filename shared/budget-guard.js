@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, PRICING, TRANSLATOR_PROVIDERS } from './constants.js';
+import { validateCustomEndpointUrl } from './network-policy.js';
 
 export function getLocalDateKey(now = new Date()) {
   const y = now.getFullYear();
@@ -21,15 +22,30 @@ export function createEmptyUsage(dateKey) {
   };
 }
 
-export function calculateEstimatedCostUsd(usage, provider = 'gemini', latencyMode = 'low_latency') {
+export function calculateEstimatedCostUsd(
+  usage,
+  provider = 'gemini',
+  latencyMode = 'low_latency',
+  costOptions = {},
+) {
+  const isLocalStt = Boolean(costOptions.isLocalStt);
+  const isLocalTranslator = Boolean(costOptions.isLocalTranslator);
+
   const rates = TRANSLATOR_PROVIDERS[provider] || TRANSLATOR_PROVIDERS.gemini;
-  const audioRatePerMin = latencyMode === 'ultra_live_translate'
-    ? PRICING.LIVE_TRANSLATE_PER_MIN_USD
-    : PRICING.TRANSCRIBE_PER_MIN_USD;
+  const audioRatePerMin = isLocalStt
+    ? 0
+    : (latencyMode === 'ultra_live_translate'
+      ? PRICING.LIVE_TRANSLATE_PER_MIN_USD
+      : PRICING.TRANSCRIBE_PER_MIN_USD);
+
   const audioCost = ((usage.audioSeconds || 0) / 60) * audioRatePerMin;
-  const inputCost = ((usage.translateInputTokens || 0) / 1_000_000) * rates.inputPer1MUsd;
+  const inputCost = isLocalTranslator
+    ? 0
+    : (((usage.translateInputTokens || 0) / 1_000_000) * rates.inputPer1MUsd);
   const outputTokens = (usage.translateOutputTokens || 0) + (usage.translateThoughtTokens || 0);
-  const outputCost = (outputTokens / 1_000_000) * rates.outputPer1MUsd;
+  const outputCost = isLocalTranslator
+    ? 0
+    : ((outputTokens / 1_000_000) * rates.outputPer1MUsd);
   return audioCost + inputCost + outputCost;
 }
 
@@ -72,12 +88,22 @@ export function createBudgetGuard(options = {}) {
     }
   }
 
+  function getCostOptions() {
+    const isLocalStt = settings.sttProvider === 'openai_compatible'
+      && Boolean(validateCustomEndpointUrl(settings.sttBaseUrl).isPrivateOrLocal);
+    const isLocalTranslator = settings.translatorProvider === 'openai_compatible'
+      && Boolean(validateCustomEndpointUrl(settings.translatorBaseUrl).isPrivateOrLocal);
+    return { isLocalStt, isLocalTranslator };
+  }
+
   function computeUsageRatio() {
     if (settings.mode === 'budget') {
       const maxUsd = Number(settings.dailyMaxUsd);
       if (!Number.isFinite(maxUsd) || maxUsd <= 0) return 1;
-      const effectiveLatency = settings.displayMode === 'source_only' ? 'standard' : settings.latencyMode;
-      return calculateEstimatedCostUsd(usage, settings.translatorProvider, effectiveLatency) / maxUsd;
+      const effectiveLatency = (settings.displayMode === 'source_only' || settings.sttProvider === 'openai_compatible')
+        ? 'standard'
+        : settings.latencyMode;
+      return calculateEstimatedCostUsd(usage, settings.translatorProvider, effectiveLatency, getCostOptions()) / maxUsd;
     }
 
     const maxMin = Number(settings.dailyMaxMinutes);
@@ -185,8 +211,15 @@ export function createBudgetGuard(options = {}) {
     getSnapshot() {
       ensureCurrentDay();
       const usageRatio = computeUsageRatio();
-      const effectiveLatency = settings.displayMode === 'source_only' ? 'standard' : settings.latencyMode;
-      const estimatedCostUsd = calculateEstimatedCostUsd(usage, settings.translatorProvider, effectiveLatency);
+      const effectiveLatency = (settings.displayMode === 'source_only' || settings.sttProvider === 'openai_compatible')
+        ? 'standard'
+        : settings.latencyMode;
+      const estimatedCostUsd = calculateEstimatedCostUsd(
+        usage,
+        settings.translatorProvider,
+        effectiveLatency,
+        getCostOptions(),
+      );
       let status = 'OK';
       if (usage.quotaExhausted) status = 'QUOTA_EXHAUSTED';
       else if (usageRatio >= 1) status = 'LIMIT_REACHED';

@@ -83,7 +83,11 @@ export const PRICING = Object.freeze({
 
 export const DEFAULT_SETTINGS = Object.freeze({
   uiLanguage: 'auto', // 'auto' | 'zh-Hant' | 'zh-Hans' | 'en' | 'ja' | 'ko'
+  sttProvider: 'gemini', // 'gemini' | 'openai_compatible'
   apiKey: '', // Gemini API Key（用於語音轉錄；翻譯供應商為 gemini 時自動共用）
+  sttBaseUrl: '', // 本機／區網／相容 Whisper Base URL（例如 http://localhost:8000/v1）
+  sttApiKey: '', // 本機 Whisper 可留空
+  sttModel: '', // 例如 Systran/faster-whisper-small 或 whisper-1
   latencyMode: 'low_latency', // 'low_latency' | 'standard' | 'ultra_live_translate'
   translatorProvider: 'gemini', // 'gemini' | 'openai' | 'claude' | 'openai_compatible'
   translatorApiKey: '',
@@ -123,6 +127,7 @@ export const MSG = Object.freeze({
   QUOTA_STOPPED: 'QUOTA_STOPPED',
   APPEARANCE_UPDATE: 'APPEARANCE_UPDATE',
   TEST_API_KEY: 'TEST_API_KEY',
+  TEST_STT: 'TEST_STT',
   TEST_TRANSLATOR: 'TEST_TRANSLATOR',
   GET_STATE: 'GET_STATE',
   SAVE_SETTINGS: 'SAVE_SETTINGS',

@@ -12,6 +12,8 @@ import {
   resolveTranslatorConfig,
 } from '../shared/translator-core.js';
 import { createLiveTranscribeSession } from './live-session.js';
+import { createLocalSttSession, resolveSttTranscriptionsUrl } from './local-stt-session.js';
+import { encodePcm16ToWav } from '../shared/pcm-vad.js';
 
 export function createBackgroundController({
   storage,
@@ -225,18 +227,26 @@ export function createBackgroundController({
     const preserveSubtitles = Boolean(options.preserveSubtitles);
     const snap = budgetGuard.getSnapshot();
     const uiLang = getUiLang(snap.settings.uiLanguage);
-    if (!snap.settings.apiKey?.trim()) {
+    const useLocalStt = snap.settings.sttProvider === 'openai_compatible';
+
+    if (useLocalStt) {
+      if (!String(snap.settings.sttBaseUrl || '').trim()) {
+        return { ok: false, error: t(uiLang, 'bgNeedSttBaseUrl') };
+      }
+    } else if (!snap.settings.apiKey?.trim()) {
       return { ok: false, error: t(uiLang, 'bgNeedGeminiKey') };
     }
+
     const sourceOnly = snap.settings.displayMode === 'source_only';
     const useUltraLiveTranslate =
+      !useLocalStt &&
       !sourceOnly &&
       snap.settings.latencyMode === 'ultra_live_translate' &&
       snap.settings.targetLanguage !== 'custom';
 
     if (!sourceOnly && !useUltraLiveTranslate) {
       const transCfg = resolveTranslatorConfig(snap.settings);
-      if ((transCfg.provider === 'openai' || transCfg.provider === 'claude') && !transCfg.apiKey) {
+      if ((transCfg.provider === 'gemini' || transCfg.provider === 'openai' || transCfg.provider === 'claude') && !transCfg.apiKey) {
         return { ok: false, error: t(uiLang, 'bgNeedProviderKey', { provider: transCfg.provider.toUpperCase() }) };
       }
       if (transCfg.provider === 'openai_compatible' && !transCfg.baseUrl) {
@@ -265,63 +275,86 @@ export function createBackgroundController({
       nextSubtitleId = 1;
     }
 
-    activeSession = createLiveTranscribeSession({
-      apiKey: snap.settings.apiKey.trim(),
-      sessionMode: useUltraLiveTranslate ? 'live_translate' : 'transcribe',
-      targetLanguageCode: snap.settings.targetLanguage || 'zh-Hant',
-      WebSocketImpl,
-      onStatusChange(wsState) {
-        if (activeTabId !== tabId) return;
-        if (wsState === 'READY') {
-          sessionState = 'ACTIVE';
-          sendToTab(tabId, { type: MSG.STATUS_UPDATE, status: 'ACTIVE' });
-        } else if (wsState === 'CONNECTING' || wsState === 'ROTATING' || wsState === 'RECONNECTING') {
-          sessionState = 'CONNECTING';
-          sendToTab(tabId, { type: MSG.STATUS_UPDATE, status: 'CONNECTING' });
-        }
-      },
-      onInterim({ text, languageCode }) {
-        if (activeTabId !== tabId) return;
-        sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text, languageCode });
-        maybeSpeculateInterim(tabId, text, languageCode);
-      },
-      onFinal({ text, languageCode }) {
-        if (activeTabId !== tabId) return;
-        interimSpecGen += 1;
-        interimSpeculator.reset();
-        const id = nextSubtitleId++;
-        sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text, languageCode });
-        const curSettings = budgetGuard.getSnapshot().settings;
-        if (curSettings.displayMode !== 'source_only') {
-          translationQueue.enqueue({ id, text, languageCode });
-        }
-      },
-      onLiveTranslation({ sourceText, targetText, languageCode, turnComplete }) {
-        if (activeTabId !== tabId) return;
-        if (!turnComplete) {
-          if (sourceText) {
-            sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text: sourceText, languageCode });
+    const onSessionFinal = ({ text, languageCode }) => {
+      if (activeTabId !== tabId) return;
+      interimSpecGen += 1;
+      interimSpeculator.reset();
+      const id = nextSubtitleId++;
+      sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text, languageCode });
+      const curSettings = budgetGuard.getSnapshot().settings;
+      if (curSettings.displayMode !== 'source_only') {
+        translationQueue.enqueue({ id, text, languageCode });
+      }
+    };
+
+    const onSessionStatus = (wsState) => {
+      if (activeTabId !== tabId) return;
+      if (wsState === 'READY') {
+        sessionState = 'ACTIVE';
+        sendToTab(tabId, { type: MSG.STATUS_UPDATE, status: 'ACTIVE' });
+      } else if (wsState === 'CONNECTING' || wsState === 'ROTATING' || wsState === 'RECONNECTING') {
+        sessionState = 'CONNECTING';
+        sendToTab(tabId, { type: MSG.STATUS_UPDATE, status: 'CONNECTING' });
+      }
+    };
+
+    if (useLocalStt) {
+      activeSession = createLocalSttSession({
+        baseUrl: snap.settings.sttBaseUrl,
+        apiKey: snap.settings.sttApiKey,
+        model: snap.settings.sttModel,
+        fetchImpl,
+        onStatusChange: onSessionStatus,
+        onFinal: onSessionFinal,
+        onQuotaError(err) {
+          if (activeTabId !== tabId) return;
+          tripQuotaAndStop(err.reason);
+        },
+        onFatalError(err) {
+          if (activeTabId !== tabId) return;
+          stopActiveSession('STOPPED', err?.reason || '連線中斷');
+        },
+      });
+    } else {
+      activeSession = createLiveTranscribeSession({
+        apiKey: snap.settings.apiKey.trim(),
+        sessionMode: useUltraLiveTranslate ? 'live_translate' : 'transcribe',
+        targetLanguageCode: snap.settings.targetLanguage || 'zh-Hant',
+        WebSocketImpl,
+        onStatusChange: onSessionStatus,
+        onInterim({ text, languageCode }) {
+          if (activeTabId !== tabId) return;
+          sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text, languageCode });
+          maybeSpeculateInterim(tabId, text, languageCode);
+        },
+        onFinal: onSessionFinal,
+        onLiveTranslation({ sourceText, targetText, languageCode, turnComplete }) {
+          if (activeTabId !== tabId) return;
+          if (!turnComplete) {
+            if (sourceText) {
+              sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM, text: sourceText, languageCode });
+            }
+            if (targetText) {
+              sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM_TRANSLATED, translatedText: targetText });
+            }
+            return;
           }
+          const id = nextSubtitleId++;
+          sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text: sourceText || targetText, languageCode });
           if (targetText) {
-            sendToTab(tabId, { type: MSG.SUBTITLE_INTERIM_TRANSLATED, translatedText: targetText });
+            sendToTab(tabId, { type: MSG.SUBTITLE_TRANSLATED, id, translatedText: targetText, languageCode });
           }
-          return;
-        }
-        const id = nextSubtitleId++;
-        sendToTab(tabId, { type: MSG.SUBTITLE_FINAL, id, text: sourceText || targetText, languageCode });
-        if (targetText) {
-          sendToTab(tabId, { type: MSG.SUBTITLE_TRANSLATED, id, translatedText: targetText, languageCode });
-        }
-      },
-      onQuotaError(err) {
-        if (activeTabId !== tabId) return;
-        tripQuotaAndStop(err.reason);
-      },
-      onFatalError(err) {
-        if (activeTabId !== tabId) return;
-        stopActiveSession('STOPPED', err?.reason || '連線中斷');
-      },
-    });
+        },
+        onQuotaError(err) {
+          if (activeTabId !== tabId) return;
+          tripQuotaAndStop(err.reason);
+        },
+        onFatalError(err) {
+          if (activeTabId !== tabId) return;
+          stopActiveSession('STOPPED', err?.reason || '連線中斷');
+        },
+      });
+    }
 
     activeSession.connect();
     const vadSilenceEndMs = snap.settings.latencyMode === 'standard'
@@ -358,6 +391,35 @@ export function createBackgroundController({
         return { ok: false, error: info.reason || `HTTP ${res.status}` };
       }
       return { ok: true, message: t(uiLang, 'bgGeminiTestOk') };
+    } catch (err) {
+      return { ok: false, error: t(uiLang, 'bgNetworkFailed', { err: err?.message || '' }) };
+    }
+  }
+
+  async function testSttConnection(candidateSettings = {}) {
+    const merged = { ...budgetGuard.getSnapshot().settings, ...candidateSettings };
+    const uiLang = getUiLang(merged.uiLanguage);
+    const endpoint = resolveSttTranscriptionsUrl(merged.sttBaseUrl);
+    if (!endpoint) return { ok: false, error: t(uiLang, 'bgNeedSttBaseUrl') };
+
+    try {
+      // 送出 0.5 秒靜音 WAV 測試 /audio/transcriptions 端點是否暢通
+      const silentWav = encodePcm16ToWav(new Uint8Array(16000), 16000);
+      const form = new FormData();
+      form.append('file', new Blob([silentWav], { type: 'audio/wav' }), 'ping.wav');
+      form.append('model', String(merged.sttModel || '').trim() || 'whisper-1');
+      form.append('response_format', 'json');
+      const headers = {};
+      if (String(merged.sttApiKey || '').trim()) {
+        headers.Authorization = `Bearer ${String(merged.sttApiKey).trim()}`;
+      }
+      const res = await fetchImpl(endpoint, { method: 'POST', headers, body: form });
+      if (!res.ok) {
+        const txt = typeof res.text === 'function' ? await res.text() : '';
+        const info = isQuotaOrAuthError({ status: res.status, message: txt });
+        return { ok: false, error: info.reason || `HTTP ${res.status}` };
+      }
+      return { ok: true, message: t(uiLang, 'bgSttTestOk') };
     } catch (err) {
       return { ok: false, error: t(uiLang, 'bgNetworkFailed', { err: err?.message || '' }) };
     }
@@ -544,6 +606,9 @@ export function createBackgroundController({
 
       case MSG.TEST_API_KEY:
         return testApiKey(msg.apiKey, msg.uiLanguage);
+
+      case MSG.TEST_STT:
+        return testSttConnection(msg.settings);
 
       case MSG.TEST_TRANSLATOR:
         return testTranslatorConnection(msg.settings);

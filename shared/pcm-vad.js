@@ -102,6 +102,48 @@ export function int16ToBase64(int16Array) {
   return Buffer.from(bytes).toString('base64');
 }
 
+export function base64ToBytes(base64) {
+  if (!base64) return new Uint8Array(0);
+  if (typeof globalThis.atob === 'function') {
+    const binary = globalThis.atob(base64);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  }
+  const buf = Buffer.from(base64, 'base64');
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+export function encodePcm16ToWav(pcmBytes, sampleRate = AUDIO_CONFIG.TARGET_SAMPLE_RATE) {
+  const dataSize = pcmBytes.byteLength;
+  const wav = new Uint8Array(44 + dataSize);
+  const view = new DataView(wav.buffer);
+
+  const writeAscii = (offset, str) => {
+    for (let i = 0; i < str.length; i++) {
+      wav[offset + i] = str.charCodeAt(i);
+    }
+  };
+
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM fmt chunk size
+  view.setUint16(20, 1, true); // AudioFormat = 1 (PCM)
+  view.setUint16(22, 1, true); // NumChannels = 1 (mono)
+  view.setUint32(24, sampleRate, true); // SampleRate
+  view.setUint32(28, sampleRate * 2, true); // ByteRate = SampleRate * 1 * 16/8
+  view.setUint16(32, 2, true); // BlockAlign = 1 * 16/8
+  view.setUint16(34, 16, true); // BitsPerSample
+  writeAscii(36, 'data');
+  view.setUint32(40, dataSize, true);
+  wav.set(pcmBytes, 44);
+  return wav;
+}
+
 export function computeRms(float32Samples) {
   if (!float32Samples || float32Samples.length === 0) return 0;
   let sumSq = 0;

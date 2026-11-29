@@ -16,13 +16,15 @@
   - **低延遲模式（預設）**：400ms 快速斷句 VAD ＋ 草稿句中搶跑預覽翻譯 ＋ 全供應商 SSE 串流逐字輸出，體感約 1.0–1.8 秒且支援所有翻譯模型。
   - **省額度標準模式**：800ms 斷句，只翻譯定稿句＋SSE 串流，最節省翻譯請求次數。
   - **極速同聲傳譯模式（`gemini-3.5-live-translate-preview`）**：單條 WebSocket 邊聽邊譯，體感約 0.8–1.3 秒（不需額外文字翻譯模型，付費層參考費率約 \$0.0368/分，Free Tier 免費）。
-- **多供應商翻譯引擎**：
-  - **語音辨識（聽直播）**：使用 `gemini-3.5-transcribe-live`（支援 80+ 語言自動偵測，支援 Google AI Studio 免費額度）。
+- **多供應商語音辨識與翻譯引擎（支援 100% 全本機／區網離線零費用！）**：
+  - **語音辨識（聽直播）可選**：
+    - **Google Gemini Live Transcribe**（預設，支援 80+ 語言自動偵測與免費額度）
+    - **本機／區網／相容 Whisper（`/v1/audio/transcriptions`）**：直接連本機或區網內另一台機器的 Speaches（`faster-whisper-server`）、`whisper.cpp`、LocalAI（例如 `http://192.168.1.50:8000/v1`，免 API Key），或雲端 Groq Whisper。
   - **文字翻譯（自由選用）**：
     - **Google Gemini**（預設 `gemini-3.5-flash-lite`，可直接共用同一把 Gemini Key）
     - **OpenAI / ChatGPT**（預設 `gpt-4o-mini`，可自填 `gpt-4.1-mini` 等）
     - **Anthropic / Claude**（預設 `claude-haiku-4-5`，可自填 `claude-sonnet-4-5` 等）
-    - **OpenAI 相容自訂端點**（自填 Base URL + Model + Key，一次涵蓋 DeepSeek、Groq、OpenRouter、xAI 或本機 Ollama，採按需動態授權不申請 `<all_urls>`）。
+    - **OpenAI 相容自訂端點**（支援本機與區網私有 IP 如 `http://192.168.1.50:11434/v1`，涵蓋 Ollama、LM Studio、vLLM、llama.cpp、DeepSeek、Groq、OpenRouter；採單一網域按需動態授權，明文 HTTP 僅限本機與私有區網，公網強制 HTTPS）。
 - **三道額度熔斷保護**：
   1. **API 配額即時硬熔斷**：任何供應商回傳 HTTP `429`、`402`、`RESOURCE_EXHAUSTED`、`insufficient_quota`、餘額不足或 WebSocket `1008`，立即斷線停機且**零重試**。
   2. **本地每日硬上限**：預設「免費安全模式」（每日 60 分鐘 / 800 次翻譯）；亦可切換「自訂預算模式」（依所選供應商參考費率設定每日美元上限），跨日自動歸零。
@@ -54,8 +56,8 @@ npm run package
 ```
 
 執行 `npm run package` 後會在 `dist/` 產出：
-- `dist/live-bilingual-subtitles-firefox-v1.3.0.zip`（上傳 Firefox AMO）
-- `dist/live-bilingual-subtitles-chrome-v1.3.0.zip`（上傳 Chrome Web Store）
+- `dist/live-bilingual-subtitles-firefox-v1.4.0.zip`（上傳 Firefox AMO）
+- `dist/live-bilingual-subtitles-chrome-v1.4.0.zip`（上傳 Chrome Web Store）
 - `dist/chrome/`（Chrome 本地試用目錄）
 
 ---

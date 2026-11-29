@@ -375,3 +375,74 @@ test('Background 極速同聲傳譯模式 (ultra_live_translate)：走單連線�
   assert.ok(port.posted.some((m) => m.type === MSG.SUBTITLE_TRANSLATED && m.translatedText === '早安'));
   ctrl.stopActiveSession();
 });
+
+test('Background 全本機／區網模式（本機 Whisper STT + 區網 LLM）：免 Gemini Key 即可啟動並完整翻譯', async () => {
+  const env = createMockEnv();
+  await env.storage.local.set({
+    [STORAGE_KEYS.SETTINGS]: {
+      apiKey: '', // 完全沒有 Gemini Key！
+      sttProvider: 'openai_compatible',
+      sttBaseUrl: 'http://192.168.1.50:8000/v1',
+      sttModel: 'faster-whisper-small',
+      translatorProvider: 'openai_compatible',
+      translatorBaseUrl: 'http://192.168.1.50:11434/v1',
+      translatorModel: 'qwen2.5:7b',
+      translatorApiKey: '',
+      targetLanguage: 'zh-Hant',
+      displayMode: 'bilingual',
+      latencyMode: 'standard',
+      mode: 'free',
+      dailyMaxMinutes: 60,
+      dailyMaxRequests: 800,
+    },
+  });
+
+  const requestedUrls = [];
+  const ctrl = createBackgroundController({
+    storage: env.storage,
+    runtime: env.runtime,
+    WebSocketImpl: env.FakeWebSocket,
+    fetchImpl: async (url) => {
+      requestedUrls.push(url);
+      if (url.endsWith('/audio/transcriptions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ text: 'Hello from LAN server', language: 'en' }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: '來自區網伺服器的問候' } }],
+          usage: { prompt_tokens: 18, completion_tokens: 9 },
+        }),
+      };
+    },
+    nowFn: () => new Date('2026-11-29T12:00:00'),
+  });
+  await ctrl.ready;
+
+  const port = env.createFakePort(606);
+  const startRes = await env.runtime.sendPopupMessage({ type: MSG.START_SESSION, tabId: 606 });
+  assert.equal(startRes.ok, true);
+  assert.equal(env.wsInstances.length, 0, '使用本機 Whisper 時不應建立 Gemini WebSocket');
+
+  // 送出 0.5 秒音訊並觸發斷句
+  const sampleB64 = Buffer.alloc(3200, 1).toString('base64');
+  for (let i = 0; i < 5; i++) {
+    port.emitMessage({ type: MSG.AUDIO_CHUNK, data: sampleB64, durationSec: 0.1 });
+  }
+  port.emitMessage({ type: MSG.AUDIO_STREAM_END });
+  await new Promise((r) => setTimeout(r, 35));
+
+  assert.ok(requestedUrls.includes('http://192.168.1.50:8000/v1/audio/transcriptions'));
+  assert.ok(requestedUrls.includes('http://192.168.1.50:11434/v1/chat/completions'));
+  assert.ok(port.posted.some((m) => m.type === MSG.SUBTITLE_TRANSLATED && m.translatedText === '來自區網伺服器的問候'));
+
+  // 全本機模式下估算費用應為 $0
+  const st = await env.runtime.sendPopupMessage({ type: MSG.GET_STATE });
+  assert.equal(st.estimatedCostUsd, 0);
+  ctrl.stopActiveSession();
+});

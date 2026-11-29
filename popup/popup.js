@@ -1,6 +1,7 @@
 import { extApi } from '../shared/browser-api.js';
 import { DEFAULT_SETTINGS, MSG, TRANSLATOR_PROVIDERS } from '../shared/constants.js';
 import { resolveUiLanguage, t } from '../shared/i18n.js';
+import { validateCustomEndpointUrl } from '../shared/network-policy.js';
 
 const el = {
   uiLanguage: document.getElementById('uiLanguage'),
@@ -23,6 +24,13 @@ const el = {
   fontSize: document.getElementById('fontSize'),
   opacityLabel: document.getElementById('opacityLabel'),
   opacity: document.getElementById('opacity'),
+  sttProvider: document.getElementById('sttProvider'),
+  geminiSttFields: document.getElementById('geminiSttFields'),
+  localSttFields: document.getElementById('localSttFields'),
+  sttBaseUrl: document.getElementById('sttBaseUrl'),
+  sttApiKey: document.getElementById('sttApiKey'),
+  sttModel: document.getElementById('sttModel'),
+  testSttBtn: document.getElementById('testSttBtn'),
   apiKey: document.getElementById('apiKey'),
   testKeyBtn: document.getElementById('testKeyBtn'),
   translatorSection: document.getElementById('translatorSection'),
@@ -72,14 +80,27 @@ function syncModeVisibility(mode) {
   el.budgetModeFields.hidden = mode !== 'budget';
 }
 
+function syncSttProviderUI() {
+  const isLocalStt = el.sttProvider.value === 'openai_compatible';
+  el.geminiSttFields.hidden = isLocalStt;
+  el.localSttFields.hidden = !isLocalStt;
+  const ultraOpt = el.latencyMode.querySelector('option[value="ultra_live_translate"]');
+  if (ultraOpt) ultraOpt.disabled = isLocalStt;
+  if (isLocalStt && el.latencyMode.value === 'ultra_live_translate') {
+    el.latencyMode.value = 'low_latency';
+  }
+}
+
 function syncDisplayModeUI() {
+  syncSttProviderUI();
   const sourceOnly = el.displayMode.value === 'source_only';
-  const isUltraLive = !sourceOnly && el.latencyMode.value === 'ultra_live_translate' && el.targetLanguage.value !== 'custom';
+  const isLocalStt = el.sttProvider.value === 'openai_compatible';
+  const isUltraLive = !isLocalStt && !sourceOnly && el.latencyMode.value === 'ultra_live_translate' && el.targetLanguage.value !== 'custom';
   el.targetLanguageField.classList.toggle('is-dimmed', sourceOnly);
   el.targetLanguage.disabled = sourceOnly;
   el.latencyModeField.classList.toggle('is-dimmed', sourceOnly);
   el.latencyMode.disabled = sourceOnly;
-  el.ultraLiveHint.hidden = sourceOnly || el.latencyMode.value !== 'ultra_live_translate';
+  el.ultraLiveHint.hidden = sourceOnly || isLocalStt || el.latencyMode.value !== 'ultra_live_translate';
   el.translatorSection.classList.toggle('is-dimmed', sourceOnly || isUltraLive);
   el.customLanguageField.hidden = sourceOnly || el.targetLanguage.value !== 'custom';
 }
@@ -127,32 +148,33 @@ function applyUiLanguage(uiLangPref) {
   unlockButtonCtrl?.updateLabels(tr('btnUnlockQuota'), tr('btnUnlockQuotaConfirm'));
 }
 
-async function ensureCustomOriginPermission(settings) {
-  if (settings.displayMode === 'source_only') return true;
-  if (settings.latencyMode === 'ultra_live_translate' && settings.targetLanguage !== 'custom') return true;
-  if (settings.translatorProvider !== 'openai_compatible') return true;
-  const raw = String(settings.translatorBaseUrl || '').trim();
-  if (!raw) return true;
-  let originPattern;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
-      showFeedback(tr('msgHttpsOrLocalOnly'), 'error');
-      return false;
-    }
-    originPattern = `${parsed.origin}/*`;
-  } catch {
-    showFeedback(tr('msgInvalidCustomUrl'), 'error');
+async function requestSingleOriginPermission(rawUrl) {
+  const check = validateCustomEndpointUrl(rawUrl);
+  if (!check.ok) {
+    showFeedback(tr(check.errorKey), 'error');
     return false;
   }
-
   if (!extApi?.permissions?.contains || !extApi?.permissions?.request) return true;
-  const already = await extApi.permissions.contains({ origins: [originPattern] });
+  const already = await extApi.permissions.contains({ origins: [check.originPattern] });
   if (already) return true;
-  const granted = await extApi.permissions.request({ origins: [originPattern] });
+  const granted = await extApi.permissions.request({ origins: [check.originPattern] });
   if (!granted) {
-    showFeedback(tr('msgPermissionRequired', { origin: originPattern }), 'error');
+    showFeedback(tr('msgPermissionRequired', { origin: check.originPattern }), 'error');
     return false;
+  }
+  return true;
+}
+
+async function ensureCustomOriginPermission(settings) {
+  if (settings.sttProvider === 'openai_compatible' && String(settings.sttBaseUrl || '').trim()) {
+    if (!(await requestSingleOriginPermission(settings.sttBaseUrl))) return false;
+  }
+  if (settings.displayMode === 'source_only') return true;
+  if (settings.sttProvider !== 'openai_compatible' && settings.latencyMode === 'ultra_live_translate' && settings.targetLanguage !== 'custom') {
+    return true;
+  }
+  if (settings.translatorProvider === 'openai_compatible' && String(settings.translatorBaseUrl || '').trim()) {
+    if (!(await requestSingleOriginPermission(settings.translatorBaseUrl))) return false;
   }
   return true;
 }
@@ -232,6 +254,10 @@ function renderState(state) {
   el.fontSize.value = settings.fontSize || 'medium';
   el.opacity.value = settings.opacity;
 
+  el.sttProvider.value = settings.sttProvider || 'gemini';
+  el.sttBaseUrl.value = settings.sttBaseUrl || '';
+  el.sttApiKey.value = settings.sttApiKey || '';
+  el.sttModel.value = settings.sttModel || '';
   el.apiKey.value = settings.apiKey || '';
   el.translatorProvider.value = settings.translatorProvider || 'gemini';
   el.translatorApiKey.value = settings.translatorApiKey || '';
@@ -254,6 +280,10 @@ function renderState(state) {
 function collectSettingsFromForm() {
   return {
     uiLanguage: el.uiLanguage.value || 'auto',
+    sttProvider: el.sttProvider.value || 'gemini',
+    sttBaseUrl: el.sttBaseUrl.value.trim(),
+    sttApiKey: el.sttApiKey.value.trim(),
+    sttModel: el.sttModel.value.trim(),
     apiKey: el.apiKey.value.trim(),
     latencyMode: el.latencyMode.value || 'low_latency',
     translatorProvider: el.translatorProvider.value || 'gemini',
@@ -348,11 +378,24 @@ for (const r of el.modeRadios) {
   r.addEventListener('change', () => syncModeVisibility(getSelectedMode()));
 }
 
+el.sttProvider.addEventListener('change', syncDisplayModeUI);
 el.displayMode.addEventListener('change', syncDisplayModeUI);
 el.targetLanguage.addEventListener('change', syncDisplayModeUI);
 el.latencyMode.addEventListener('change', syncDisplayModeUI);
 el.translatorProvider.addEventListener('change', () => syncProviderUI(el.translatorProvider.value));
 el.opacity.addEventListener('input', updateOpacityLabel);
+
+el.testSttBtn.addEventListener('click', async () => {
+  const settings = collectSettingsFromForm();
+  if (!(await requestSingleOriginPermission(settings.sttBaseUrl))) return;
+  showFeedback(tr('msgTestingStt'));
+  const res = await extApi.runtime.sendMessage({ type: MSG.TEST_STT, settings });
+  if (res?.ok) {
+    showFeedback(res.message || tr('msgTestSuccess'), 'ok');
+  } else {
+    showFeedback(res?.error || tr('msgTestFailed'), 'error');
+  }
+});
 
 el.saveBtn.addEventListener('click', async () => {
   const settings = collectSettingsFromForm();

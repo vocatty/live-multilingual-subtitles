@@ -184,7 +184,7 @@ test('manifest.json 宣告 OpenAI/Anthropic host_permissions 與自訂端點 opt
   assert.ok(manifest.host_permissions.includes('https://api.openai.com/*'));
   assert.ok(manifest.host_permissions.includes('https://api.anthropic.com/*'));
   assert.ok(manifest.optional_host_permissions?.includes('https://*/*'));
-  assert.ok(manifest.optional_host_permissions?.includes('http://localhost/*'));
+  assert.ok(manifest.optional_host_permissions?.includes('http://*/*'));
 });
 
 test('Popup 與字幕覆蓋層支援目標語言選擇、雙語/純翻譯切換與多翻譯供應商設定', () => {
