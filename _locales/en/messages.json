@@ -6,6 +6,6 @@
     "message": "Live Subtitles"
   },
   "extDescription": {
-    "message": "Auto-detect livestream speech language and translate YouTube livestreams in real time with bilingual/translated-only subtitles, multi-LLM support, and strict quota shutoff."
+    "message": "Auto-detect speech & show real-time translated or original YouTube live subtitles. Multi-LLM, local AI & quota shutoff."
   }
 }

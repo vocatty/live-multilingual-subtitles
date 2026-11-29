@@ -56,7 +56,12 @@ test('Manifest 與 _locales 符合雙商店標準國際化結構', () => {
     assert.ok(fs.existsSync(file), `缺少 _locales/${localeDir}/messages.json`);
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.ok(data.extName?.message);
+    assert.ok(data.extName.message.length <= 45, `_locales/${localeDir} extName 超過 45 字元`);
     assert.ok(data.extShortName?.message);
     assert.ok(data.extDescription?.message);
+    assert.ok(
+      data.extDescription.message.length <= 132,
+      `_locales/${localeDir} extDescription (${data.extDescription.message.length}) 超過 Chrome Web Store 132 字元上限`,
+    );
   }
 });
